@@ -1186,7 +1186,6 @@ export default function StudentPage() {
           loading={loading}
           portalStatus={portalStatus}
           countdownSeconds={portalCountdownSeconds}
-          onRefreshPortal={fetchPortalStatus}
           adminNotice={adminNotice}
           onClearNotice={() => setAdminNotice(null)}
           onCheckNim={handleCheckNim}

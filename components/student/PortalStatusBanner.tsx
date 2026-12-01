@@ -1,107 +1,70 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { PortalPublicStatus } from "@/lib/types";
 import { formatWIBDateTime, formatCountdown } from "@/lib/portal-schedule";
 
 interface PortalStatusBannerProps {
   portalStatus: PortalPublicStatus | null;
   countdownSeconds: number | null;
-  onRefresh?: () => void;
+  onOpenSchedule?: () => void;
 }
 
 export function PortalStatusBanner({
   portalStatus,
   countdownSeconds,
-  onRefresh,
+  onOpenSchedule,
 }: PortalStatusBannerProps) {
   if (!portalStatus) return null;
 
   const phase = portalStatus.portal_phase;
   const note = portalStatus.portal_note?.trim();
 
-  // 1. FASE UPCOMING: Menunggu Portal Dibuka Terjadwal
+  // 1. Fase Upcoming: Jadwal Buka + Hitung Mundur + Perintah Singkat
   if (phase === "upcoming") {
     const countdown = formatCountdown(countdownSeconds ?? 0);
     const pad = (n: number) => String(n).padStart(2, "0");
 
     return (
       <div
+        className="card"
         style={{
-          backgroundColor: "#ffffff",
+          backgroundColor: "var(--bg-surface)",
           borderRadius: "var(--radius-xl)",
-          border: "1.5px solid #60a5fa",
-          boxShadow: "0 10px 25px -5px rgba(59, 130, 246, 0.12), 0 8px 10px -6px rgba(59, 130, 246, 0.08)",
-          padding: "1.25rem 1.15rem",
-          marginBottom: "1.25rem",
+          border: "1px solid var(--primary-border)",
+          boxShadow: "var(--shadow-card)",
+          padding: "1.25rem 1.25rem 1.15rem",
+          marginBottom: "1.15rem",
           textAlign: "center",
           position: "relative",
           overflow: "hidden",
         }}
       >
-        {/* Top Accent Strip */}
         <div
           style={{
             position: "absolute",
             top: 0,
             left: 0,
             right: 0,
-            height: "4px",
-            background: "linear-gradient(90deg, #3b82f6, #0ea5e9, #10b981)",
+            height: "3px",
+            backgroundColor: "var(--primary)",
           }}
         />
 
-        {/* Badge & Title */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "#eff6ff",
-            color: "#1d4ed8",
-            padding: "0.25rem 0.75rem",
-            borderRadius: "9999px",
-            fontSize: "0.75rem",
-            fontWeight: 800,
-            letterSpacing: "0.05em",
-            textTransform: "uppercase",
-            marginBottom: "0.6rem",
-          }}
-        >
-          <span>Portal Segera Dibuka</span>
-        </div>
-
-        <h3
-          style={{
-            fontSize: "1.05rem",
-            fontWeight: 800,
-            color: "#0f172a",
-            margin: "0 0 0.35rem 0",
-          }}
-        >
-          Hitung Mundur Pembukaan KRS
-        </h3>
-
-        <div
-          style={{
-            fontSize: "0.8rem",
-            color: "#64748b",
-            marginBottom: "0.85rem",
-          }}
-        >
+        <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginBottom: "0.75rem" }}>
           Jadwal Buka:{" "}
-          <strong style={{ color: "#1e293b" }}>
+          <strong style={{ color: "var(--text-main)" }}>
             {formatWIBDateTime(portalStatus.scheduled_open_at)}
           </strong>
         </div>
 
-        {/* Digit Boxes Display */}
         <div
           style={{
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
-            gap: "0.35rem",
-            margin: "0.5rem 0 1rem 0",
+            gap: "0.4rem",
+            marginBottom: "0.9rem",
           }}
         >
           {countdown.days > 0 && (
@@ -134,165 +97,154 @@ export function PortalStatusBanner({
           </div>
         </div>
 
-        {/* Pengumuman Admin jika ada */}
-        {note && (
-          <div
-            style={{
-              backgroundColor: "#f8fafc",
-              border: "1px dashed #cbd5e1",
-              borderRadius: "var(--radius-md)",
-              padding: "0.55rem 0.75rem",
-              fontSize: "0.8rem",
-              color: "#334155",
-              marginBottom: "0.75rem",
-              textAlign: "left",
-            }}
-          >
-            <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: "0.15rem" }}>
-              <span>Catatan Prodi / Pengumuman:</span>
-            </div>
-            <div style={{ lineHeight: 1.45 }}>{note}</div>
-          </div>
-        )}
-
-        <div
+        <p
           style={{
-            fontSize: "0.75rem",
-            lineHeight: 1.45,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            borderRadius: "var(--radius-md)",
-            padding: "0.5rem 0.65rem",
-            color: "#166534",
-            fontWeight: 500,
+            margin: 0,
+            fontSize: "0.8rem",
+            color: "var(--text-body)",
+            lineHeight: 1.5,
+            paddingTop: "0.7rem",
+            borderTop: "1px solid var(--border-subtle)",
           }}
         >
-          <strong>Catatan:</strong> Anda sudah dapat melakukan <strong>Periksa NIM</strong> dan meninjau <strong>Jadwal &amp; Kuota</strong> terlebih dahulu. Tombol antrian akan terbuka otomatis saat hitung mundur selesai.
-        </div>
-
-        {onRefresh && (
-          <div style={{ marginTop: "0.6rem" }}>
+          Silakan cek <strong>NIM</strong> dan tinjau{" "}
+          {onOpenSchedule ? (
             <button
               type="button"
-              onClick={onRefresh}
+              onClick={onOpenSchedule}
               style={{
                 background: "none",
                 border: "none",
-                color: "#3b82f6",
-                fontSize: "0.75rem",
-                fontWeight: 600,
-                cursor: "pointer",
+                padding: 0,
+                color: "var(--primary)",
+                fontWeight: 700,
                 textDecoration: "underline",
+                cursor: "pointer",
+                fontSize: "inherit",
               }}
             >
-              Sinkronkan Waktu Server
+              Jadwal &amp; Kuota
             </button>
+          ) : (
+            <strong>Jadwal &amp; Kuota</strong>
+          )}{" "}
+          kelas terlebih dahulu.
+        </p>
+
+        {note && (
+          <div
+            style={{
+              marginTop: "0.65rem",
+              backgroundColor: "var(--bg-subtle)",
+              borderRadius: "var(--radius-sm)",
+              padding: "0.45rem 0.7rem",
+              fontSize: "0.76rem",
+              color: "var(--text-body)",
+              lineHeight: 1.45,
+            }}
+          >
+            {note}
           </div>
         )}
       </div>
     );
   }
 
-  // 2. FASE OPEN DENGAN JADWAL TUTUP
+  // 2. Fase Open dengan Jadwal Tutup Otomatis
   if (phase === "open" && portalStatus.scheduled_close_at) {
     const countdown = formatCountdown(countdownSeconds ?? 0);
+    const isNearClose = (countdownSeconds ?? 0) <= 900;
 
     return (
       <div
         style={{
-          backgroundColor: "#fffbeb",
+          backgroundColor: isNearClose ? "var(--warning-light)" : "var(--primary-light)",
           borderRadius: "var(--radius-lg)",
-          border: "1.5px solid #f59e0b",
-          padding: "0.75rem 0.95rem",
+          border: `1px solid ${isNearClose ? "var(--warning-border)" : "var(--primary-border)"}`,
+          padding: "0.75rem 1rem",
           marginBottom: "1.15rem",
           fontSize: "0.8rem",
-          color: "#92400e",
+          color: isNearClose ? "#92400e" : "var(--primary-dark)",
           display: "flex",
           flexDirection: "column",
-          gap: "0.3rem",
+          gap: "0.25rem",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
-          <div style={{ fontWeight: 800 }}>
-            <span>PORTAL TERJADWAL BUKA</span>
-          </div>
-          <div
+          <span>
+            Portal dibuka hingga <strong>{formatWIBDateTime(portalStatus.scheduled_close_at)}</strong>
+          </span>
+          <span
             style={{
-              backgroundColor: "#fef3c7",
-              border: "1px solid #fde68a",
-              borderRadius: "var(--radius-sm)",
-              padding: "0.15rem 0.5rem",
-              fontWeight: 800,
-              fontFamily: "monospace",
-              fontSize: "0.85rem",
-              color: "#b45309",
+              fontFamily: "var(--font-mono)",
+              fontWeight: 700,
+              fontSize: "0.82rem",
+              padding: "0.1rem 0.45rem",
+              borderRadius: "var(--radius-xs)",
+              backgroundColor: "#ffffff",
+              border: `1px solid ${isNearClose ? "var(--warning-border)" : "var(--primary-border)"}`,
             }}
           >
-            Sisa Waktu: {countdown.formatted}
-          </div>
-        </div>
-
-        <div>
-          Portal pemilihan akan ditutup otomatis pada{" "}
-          <strong>{formatWIBDateTime(portalStatus.scheduled_close_at)}</strong>.
+            Sisa {countdown.formatted}
+          </span>
         </div>
 
         {note && (
-          <div style={{ fontSize: "0.775rem", fontStyle: "italic", marginTop: "0.15rem", opacity: 0.9 }}>
-            Catatan: {note}
+          <div style={{ fontSize: "0.76rem", opacity: 0.9 }}>
+            {note}
           </div>
         )}
       </div>
     );
   }
 
-  // 3. FASE CLOSED (Manual Tutup atau Melewati Jadwal Tutup)
+  // 3. Fase Closed
   if (phase === "closed") {
     return (
       <div
         style={{
-          backgroundColor: "#fef2f2",
+          backgroundColor: "var(--danger-light)",
           borderRadius: "var(--radius-lg)",
-          border: "1.5px solid #ef4444",
+          border: "1px solid var(--danger-border)",
           padding: "0.85rem 1rem",
           marginBottom: "1.15rem",
-          fontSize: "0.825rem",
+          fontSize: "0.82rem",
           color: "#991b1b",
-          lineHeight: 1.45,
+          lineHeight: 1.5,
         }}
       >
-        <div style={{ fontWeight: 800, marginBottom: "0.25rem", color: "#dc2626" }}>
-          <span>PORTAL PEMILIHAN DITUTUP</span>
+        <div style={{ fontWeight: 800, marginBottom: "0.2rem", color: "var(--danger)" }}>
+          Portal Pemilihan Ditutup
         </div>
         <div>
           {portalStatus.portal_mode === "scheduled" && portalStatus.scheduled_close_at ? (
             <>
-              Portal pemilihan telah berakhir pada{" "}
+              Portal pemilihan berakhir pada{" "}
               <strong>{formatWIBDateTime(portalStatus.scheduled_close_at)}</strong>.
             </>
           ) : (
-            <>Portal pemilihan saat ini sedang ditutup oleh administrator prodi.</>
+            <>Portal pemilihan saat ini sedang ditutup oleh administrator.</>
           )}
         </div>
 
         {note && (
           <div
             style={{
-              marginTop: "0.4rem",
-              padding: "0.4rem 0.6rem",
+              marginTop: "0.45rem",
+              padding: "0.4rem 0.65rem",
               backgroundColor: "#ffffff",
-              borderRadius: "var(--radius-sm)",
-              border: "1px solid #fecaca",
+              borderRadius: "var(--radius-xs)",
+              border: "1px solid var(--danger-border)",
               fontSize: "0.775rem",
               color: "#7f1d1d",
             }}
           >
-            Catatan Admin: {note}
+            {note}
           </div>
         )}
 
-        <div style={{ marginTop: "0.4rem", fontSize: "0.75rem", color: "#7f1d1d" }}>
-          Mahasiswa yang sudah terdaftar tetap dapat memeriksa NIM untuk melihat dan mencetak bukti pendaftaran KRS.
+        <div style={{ marginTop: "0.35rem", fontSize: "0.75rem", color: "#7f1d1d" }}>
+          Mahasiswa yang sudah terdaftar tetap dapat memeriksa NIM untuk mencetak bukti KRS.
         </div>
       </div>
     );
@@ -301,40 +253,40 @@ export function PortalStatusBanner({
   return null;
 }
 
-const boxStyle: React.CSSProperties = {
-  backgroundColor: "#0f172a",
-  color: "#ffffff",
-  borderRadius: "10px",
-  minWidth: "54px",
-  padding: "0.45rem 0.35rem",
-  boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
+const boxStyle: CSSProperties = {
+  backgroundColor: "var(--primary-light)",
+  border: "1px solid var(--primary-border)",
+  borderRadius: "var(--radius-md)",
+  minWidth: "56px",
+  padding: "0.5rem 0.4rem",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
 };
 
-const digitStyle: React.CSSProperties = {
+const digitStyle: CSSProperties = {
   fontSize: "1.35rem",
   fontWeight: 800,
-  fontFamily: "monospace",
+  fontFamily: "var(--font-mono)",
   lineHeight: 1.1,
   letterSpacing: "0.02em",
-  color: "#38bdf8",
+  color: "var(--primary-dark)",
 };
 
-const labelStyle: React.CSSProperties = {
-  fontSize: "0.55rem",
+const labelStyle: CSSProperties = {
+  fontSize: "0.58rem",
   fontWeight: 700,
   letterSpacing: "0.08em",
-  color: "#94a3b8",
-  marginTop: "2px",
+  color: "var(--primary)",
+  marginTop: "3px",
 };
 
-const separatorStyle: React.CSSProperties = {
-  fontSize: "1.25rem",
+const separatorStyle: CSSProperties = {
+  fontSize: "1.15rem",
   fontWeight: 800,
-  color: "#64748b",
+  color: "var(--primary)",
+  opacity: 0.55,
   userSelect: "none",
   lineHeight: 1,
   paddingBottom: "10px",

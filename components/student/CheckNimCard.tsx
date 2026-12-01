@@ -21,7 +21,6 @@ interface CheckNimCardProps {
   loading: boolean;
   portalStatus?: PortalPublicStatus | null;
   countdownSeconds?: number | null;
-  onRefreshPortal?: () => void;
   adminNotice?: AdminNotice | null;
   onClearNotice?: () => void;
   onCheckNim: (e: React.FormEvent) => void;
@@ -37,7 +36,6 @@ export function CheckNimCard({
   loading,
   portalStatus,
   countdownSeconds,
-  onRefreshPortal,
   adminNotice,
   onClearNotice,
   onCheckNim,
@@ -122,7 +120,7 @@ export function CheckNimCard({
       <PortalStatusBanner
         portalStatus={portalStatus ?? null}
         countdownSeconds={countdownSeconds ?? null}
-        onRefresh={onRefreshPortal}
+        onOpenSchedule={() => setShowScheduleModal(true)}
       />
 
       {/* Main Card — Soft Rounded 24px */}
