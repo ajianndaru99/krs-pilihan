@@ -107,11 +107,12 @@ export default function StudentPage() {
   const [showEmailModal, setShowEmailModal] = useState<boolean>(false);
   const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
 
-  const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
   const sessionEndTimeRef = useRef<number | null>(null);
   const isExitingRef = useRef(false);
   const pollFailCountRef = useRef(0);
   const isPollingInFlightRef = useRef(false);
+  const isServerBusyRef = useRef(false);
+  const hasVerifiedSessionOnMountRef = useRef(false);
   const [isServerBusy, setIsServerBusy] = useState(false);
   const [hasQueue, setHasQueue] = useState(false);
   const hasShownQueueAlertRef = useRef(false);
@@ -119,9 +120,13 @@ export default function StudentPage() {
   // State portal status & countdown untuk fase login
   const [portalStatus, setPortalStatus] = useState<PortalPublicStatus | null>(null);
   const [portalCountdownSeconds, setPortalCountdownSeconds] = useState<number | null>(null);
+  const portalStatusRef = useRef<PortalPublicStatus | null>(null);
   const portalServerOffsetMsRef = useRef<number>(0);
-  const portalCountdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastPortalSyncTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    portalStatusRef.current = portalStatus;
+  }, [portalStatus]);
 
   // Ambil status portal satu kali saat mount di fase login, lalu jalankan countdown lokal
   const fetchPortalStatus = useCallback(async () => {
@@ -155,32 +160,38 @@ export default function StudentPage() {
     }
   }, []);
 
-  // Setup interval countdown lokal 1 detik (nol request server)
+  // Setup interval countdown lokal berbasis timestamp server (kebal sleep/background tab)
   useEffect(() => {
     if (phase !== "login") return;
 
-    // Muat status portal pertama kali
     void fetchPortalStatus();
 
-    // Tick countdown lokal setiap detik
-    const tick = setInterval(() => {
-      setPortalCountdownSeconds((prev) => {
-        if (prev === null || prev <= 0) return prev;
-        const next = prev - 1;
+    const syncCountdownFromClock = () => {
+      const currentStatus = portalStatusRef.current;
+      if (!currentStatus) return;
+      const estimatedServerNow = Date.now() + portalServerOffsetMsRef.current;
 
-        // Ketika upcoming habis → update status portal menjadi open tanpa request server
-        if (next <= 0 && portalStatus?.portal_phase === "upcoming") {
-          setPortalStatus((p) => p ? { ...p, portal_open: true, portal_phase: "open" } : p);
+      if (currentStatus.portal_phase === "upcoming" && currentStatus.scheduled_open_at) {
+        const diff = Math.max(0, Math.floor((Date.parse(currentStatus.scheduled_open_at) - estimatedServerNow) / 1000));
+        setPortalCountdownSeconds(diff);
+        if (diff <= 0) {
+          setPortalStatus((p) => (p ? { ...p, portal_open: true, portal_phase: "open" } : p));
         }
-        return next;
-      });
-    }, 1000);
+      } else if (currentStatus.portal_phase === "open" && currentStatus.scheduled_close_at) {
+        const diff = Math.max(0, Math.floor((Date.parse(currentStatus.scheduled_close_at) - estimatedServerNow) / 1000));
+        setPortalCountdownSeconds(diff);
+        if (diff <= 0) {
+          setPortalStatus((p) => (p ? { ...p, portal_open: false, portal_phase: "closed" } : p));
+        }
+      }
+    };
 
-    portalCountdownTimerRef.current = tick;
+    syncCountdownFromClock();
+    const tick = setInterval(syncCountdownFromClock, 1000);
 
-    // Sinkronisasi ulang saat tab aktif kembali (cooldown 60 detik)
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
+        syncCountdownFromClock();
         void fetchPortalStatus();
       }
     };
@@ -190,7 +201,7 @@ export default function StudentPage() {
       clearInterval(tick);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [phase, fetchPortalStatus, portalStatus?.portal_phase]);
+  }, [phase, fetchPortalStatus]);
 
   // Simpan selectedIds ke sessionStorage agar pilihan tidak hilang saat refresh
   useEffect(() => {
@@ -203,7 +214,7 @@ export default function StudentPage() {
     }
   }, [selectedIds]);
 
-  // Sinkronisasi sesi: jika sessionStorage tidak memiliki token aktif atau mahasiswa sudah terdaftar, paksa kembali ke halaman input NIM
+  // Sinkronisasi sesi sekali saat halaman dimuat ulang dengan sesi tersimpan
   useEffect(() => {
     if (typeof window !== "undefined") {
       const curToken = sessionStorage.getItem("token");
@@ -219,7 +230,8 @@ export default function StudentPage() {
         return () => clearTimeout(timer);
       }
 
-      if (curNim && curToken && phase !== "login") {
+      if (curNim && curToken && phase !== "login" && !hasVerifiedSessionOnMountRef.current) {
+        hasVerifiedSessionOnMountRef.current = true;
         let isMounted = true;
         supabase.rpc("cek_nim", { p_nim: curNim.trim() }).then(({ data }) => {
           if (!isMounted) return;
@@ -372,7 +384,9 @@ export default function StudentPage() {
 
         const elapsed = Date.now() - startTime;
         // Jika server membutuhkan waktu > 1.8 detik untuk merespons, tandai bahwa traffic sedang padat
-        setIsServerBusy(elapsed > 1800);
+        const busy = elapsed > 1800;
+        isServerBusyRef.current = busy;
+        setIsServerBusy(busy);
 
         if (isExitingRef.current) return false;
         if (error) {
@@ -483,7 +497,7 @@ export default function StudentPage() {
             // Adaptive delay: jika server sibuk, beri jeda lebih lama (14-16s)
             // Tambahkan jitter acak 0-2500ms agar 300 mahasiswa tidak menembak di detik yang sama
             const jitter = Math.floor(Math.random() * 2500);
-            const baseDelay = isServerBusy ? 14000 : QUEUE_POLL_INTERVAL_MS;
+            const baseDelay = isServerBusyRef.current ? 14000 : QUEUE_POLL_INTERVAL_MS;
             scheduleNextPoll(baseDelay + jitter);
           }
         }, delayMs);
@@ -505,7 +519,7 @@ export default function StudentPage() {
         if (timerId) clearTimeout(timerId);
       };
     }
-  }, [phase, nim, token, checkQueueStatus, isServerBusy]);
+  }, [phase, nim, token, checkQueueStatus]);
 
   // Polling kuota otomatis saat fase select dengan chained timeout & anti-overlap
   useEffect(() => {
@@ -1022,10 +1036,7 @@ export default function StudentPage() {
       undefined,
       () => {
         isExitingRef.current = true;
-        if (pollTimerRef.current) {
-          clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-        }
+        hasVerifiedSessionOnMountRef.current = false;
 
         // Lepaskan sesi aktif di database seketika agar kuota antrian tidak tertahan 5 menit
         if (nim && token) {

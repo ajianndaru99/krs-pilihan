@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { PortalPublicStatus } from "@/lib/types";
-import { formatWIBDateTime, formatCountdown } from "@/lib/portal-schedule";
+import { formatWIBDateTime, formatCountdownMinutes } from "@/lib/portal-schedule";
 
 interface PortalStatusBannerProps {
   portalStatus: PortalPublicStatus | null;
@@ -20,9 +20,14 @@ export function PortalStatusBanner({
   const phase = portalStatus.portal_phase;
   const note = portalStatus.portal_note?.trim();
 
-  // 1. Fase Upcoming: Jadwal Buka + Hitung Mundur + Perintah Singkat
+  // Jika portal sudah dibuka, hilangkan countdown agar tampilan bersih
+  if (phase === "open") {
+    return null;
+  }
+
+  // 1. Fase Upcoming: Jadwal Buka + Hitung Mundur (sampai menit) + Perintah Singkat
   if (phase === "upcoming") {
-    const countdown = formatCountdown(countdownSeconds ?? 0);
+    const countdown = formatCountdownMinutes(countdownSeconds ?? 0);
     const pad = (n: number) => String(n).padStart(2, "0");
 
     return (
@@ -63,7 +68,7 @@ export function PortalStatusBanner({
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
-            gap: "0.4rem",
+            gap: "0.45rem",
             marginBottom: "0.9rem",
           }}
         >
@@ -87,13 +92,6 @@ export function PortalStatusBanner({
           <div style={boxStyle}>
             <div style={digitStyle}>{pad(countdown.minutes)}</div>
             <div style={labelStyle}>MENIT</div>
-          </div>
-
-          <div style={separatorStyle}>:</div>
-
-          <div style={boxStyle}>
-            <div style={digitStyle}>{pad(countdown.seconds)}</div>
-            <div style={labelStyle}>DETIK</div>
           </div>
         </div>
 
@@ -150,55 +148,7 @@ export function PortalStatusBanner({
     );
   }
 
-  // 2. Fase Open dengan Jadwal Tutup Otomatis
-  if (phase === "open" && portalStatus.scheduled_close_at) {
-    const countdown = formatCountdown(countdownSeconds ?? 0);
-    const isNearClose = (countdownSeconds ?? 0) <= 900;
-
-    return (
-      <div
-        style={{
-          backgroundColor: isNearClose ? "var(--warning-light)" : "var(--primary-light)",
-          borderRadius: "var(--radius-lg)",
-          border: `1px solid ${isNearClose ? "var(--warning-border)" : "var(--primary-border)"}`,
-          padding: "0.75rem 1rem",
-          marginBottom: "1.15rem",
-          fontSize: "0.8rem",
-          color: isNearClose ? "#92400e" : "var(--primary-dark)",
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.25rem",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
-          <span>
-            Portal dibuka hingga <strong>{formatWIBDateTime(portalStatus.scheduled_close_at)}</strong>
-          </span>
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontWeight: 700,
-              fontSize: "0.82rem",
-              padding: "0.1rem 0.45rem",
-              borderRadius: "var(--radius-xs)",
-              backgroundColor: "#ffffff",
-              border: `1px solid ${isNearClose ? "var(--warning-border)" : "var(--primary-border)"}`,
-            }}
-          >
-            Sisa {countdown.formatted}
-          </span>
-        </div>
-
-        {note && (
-          <div style={{ fontSize: "0.76rem", opacity: 0.9 }}>
-            {note}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // 3. Fase Closed
+  // 2. Fase Closed
   if (phase === "closed") {
     return (
       <div
@@ -257,8 +207,8 @@ const boxStyle: CSSProperties = {
   backgroundColor: "var(--primary-light)",
   border: "1px solid var(--primary-border)",
   borderRadius: "var(--radius-md)",
-  minWidth: "56px",
-  padding: "0.5rem 0.4rem",
+  minWidth: "64px",
+  padding: "0.5rem 0.45rem",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",

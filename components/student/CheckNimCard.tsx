@@ -5,7 +5,7 @@ import Image from "next/image";
 import { StudentInfo, PortalPublicStatus } from "@/lib/types";
 import { ScheduleOverviewModal } from "./ScheduleOverviewModal";
 import { PortalStatusBanner } from "./PortalStatusBanner";
-import { formatCountdown } from "@/lib/portal-schedule";
+import { formatCountdownMinutes } from "@/lib/portal-schedule";
 
 export interface AdminNotice {
   type: "pending" | "rejected" | "info";
@@ -47,7 +47,7 @@ export function CheckNimCard({
 
   const isUpcoming = portalStatus?.portal_phase === "upcoming";
   const isClosed = portalStatus?.portal_phase === "closed";
-  const upcomingCountdown = formatCountdown(countdownSeconds ?? 0).formatted;
+  const upcomingCountdown = formatCountdownMinutes(countdownSeconds ?? 0).formattedLabel;
 
   return (
     <div style={{ maxWidth: 460, margin: "1rem auto 1.5rem auto" }}>

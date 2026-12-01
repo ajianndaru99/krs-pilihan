@@ -49,33 +49,33 @@ export function formatWIBTime(dateStr: string | null | undefined): string {
   }
 }
 
-export interface CountdownParts {
+export interface CountdownMinuteParts {
   totalSeconds: number;
   days: number;
   hours: number;
   minutes: number;
-  seconds: number;
   isExpired: boolean;
-  formatted: string;
+  formattedLabel: string;
 }
 
 /**
- * Pecah sisa detik menjadi hari, jam, menit, detik dan teks terformat.
+ * Pecah sisa detik ke hari, jam, dan menit saja (tanpa detik) untuk countdown portal.
+ * Membulatkan ke atas ke menit terdekat selama sisa waktu > 0 agar tidak tampil 00:00 sebelum buka.
  */
-export function formatCountdown(totalSeconds: number): CountdownParts {
+export function formatCountdownMinutes(totalSeconds: number): CountdownMinuteParts {
   const safeSeconds = Math.max(0, Math.floor(totalSeconds || 0));
   const isExpired = safeSeconds <= 0;
+  const roundedTotalMinutes = safeSeconds > 0 ? Math.ceil(safeSeconds / 60) : 0;
 
-  const days = Math.floor(safeSeconds / 86400);
-  const hours = Math.floor((safeSeconds % 86400) / 3600);
-  const minutes = Math.floor((safeSeconds % 3600) / 60);
-  const seconds = safeSeconds % 60;
+  const days = Math.floor(roundedTotalMinutes / 1440);
+  const hours = Math.floor((roundedTotalMinutes % 1440) / 60);
+  const minutes = roundedTotalMinutes % 60;
 
-  const pad = (n: number) => String(n).padStart(2, "0");
-
-  let formatted = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  let formattedLabel = `${minutes} menit`;
   if (days > 0) {
-    formatted = `${days}h ${formatted}`;
+    formattedLabel = `${days} hari ${hours} jam ${minutes} menit`;
+  } else if (hours > 0) {
+    formattedLabel = `${hours} jam ${minutes} menit`;
   }
 
   return {
@@ -83,9 +83,8 @@ export function formatCountdown(totalSeconds: number): CountdownParts {
     days,
     hours,
     minutes,
-    seconds,
     isExpired,
-    formatted,
+    formattedLabel,
   };
 }
 
