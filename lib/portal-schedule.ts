@@ -99,7 +99,7 @@ export function isoToWibInput(isoStr: string | null | undefined): string {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "";
 
-    // Dapatkan bagian-bagian tanggal dalam timezone Asia/Jakarta
+    // Gunakan hourCycle "h23" agar tengah malam selalu 00, bukan 24 (wajib untuk datetime-local)
     const formatter = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Jakarta",
       year: "numeric",
@@ -108,6 +108,7 @@ export function isoToWibInput(isoStr: string | null | undefined): string {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
+      hourCycle: "h23",
     });
 
     const parts = formatter.formatToParts(d);
@@ -116,12 +117,29 @@ export function isoToWibInput(isoStr: string | null | undefined): string {
     const year = getPart("year");
     const month = getPart("month");
     const day = getPart("day");
-    const hour = getPart("hour");
+    const rawHour = getPart("hour");
+    const hour = rawHour === "24" ? "00" : rawHour;
     const minute = getPart("minute");
 
     return `${year}-${month}-${day}T${hour}:${minute}`;
   } catch {
     return "";
+  }
+}
+
+/**
+ * Mengambil tanggal hari ini di zona waktu WIB dalam format YYYY-MM-DD.
+ */
+export function getTodayWibDate(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
   }
 }
 

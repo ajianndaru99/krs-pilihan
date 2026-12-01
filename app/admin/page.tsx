@@ -79,6 +79,11 @@ export default function AdminPage() {
   const [showPortalSettingsModal, setShowPortalSettingsModal] = useState(false);
   const isAdminPollInFlightRef = useRef(false);
   const isInitialLoadDoneRef = useRef(false);
+  const isPortalModalOpenRef = useRef(false);
+
+  useEffect(() => {
+    isPortalModalOpenRef.current = showPortalSettingsModal;
+  }, [showPortalSettingsModal]);
 
   // Modal Dialog Interaktif Admin
   const [adminModal, setAdminModal] = useState<AdminModalState>({
@@ -262,6 +267,8 @@ export default function AdminPage() {
     if (!sessionUser) return;
 
     const pollAlertsAndData = async () => {
+      // Jangan ganggu form modal jadwal portal saat admin sedang memilih waktu
+      if (isPortalModalOpenRef.current) return;
       if (isAdminPollInFlightRef.current) return;
       isAdminPollInFlightRef.current = true;
       try {

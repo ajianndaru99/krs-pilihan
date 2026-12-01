@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { AdminSystemStatus } from "@/lib/types";
-import { formatWIBDateTime, isoToWibInput, wibInputToIso } from "@/lib/portal-schedule";
+import { isoToWibInput, wibInputToIso } from "@/lib/portal-schedule";
+import { WibDateTimeField } from "./WibDateTimeField";
 
 interface PortalSettingsModalProps {
   isOpen: boolean;
@@ -13,6 +14,44 @@ interface PortalSettingsModalProps {
 }
 
 type Mode = "manual" | "scheduled";
+
+function getPreviewStatus(mode: Mode, manualOpen: boolean, openAt: string, closeAt: string) {
+  if (mode === "manual") {
+    return manualOpen
+      ? { text: "Portal DIBUKA (manual)", color: "var(--success)" }
+      : { text: "Portal DITUTUP (manual)", color: "var(--danger)" };
+  }
+
+  const openIso = wibInputToIso(openAt);
+  const closeIso = wibInputToIso(closeAt);
+  const now = Date.now();
+
+  if (openIso && closeIso) {
+    const openTs = new Date(openIso).getTime();
+    const closeTs = new Date(closeIso).getTime();
+    if (now < openTs) {
+      return { text: "Mahasiswa melihat hitung mundur pembukaan", color: "#1d4ed8" };
+    }
+    if (now >= openTs && now < closeTs) {
+      return { text: "Portal DIBUKA (akan tutup otomatis)", color: "var(--success)" };
+    }
+    return { text: "Portal DITUTUP (jadwal berakhir)", color: "var(--danger)" };
+  }
+
+  if (openIso) {
+    return now < new Date(openIso).getTime()
+      ? { text: "Mahasiswa melihat hitung mundur pembukaan", color: "#1d4ed8" }
+      : { text: "Portal DIBUKA (terjadwal)", color: "var(--success)" };
+  }
+
+  if (closeIso) {
+    return now < new Date(closeIso).getTime()
+      ? { text: "Portal DIBUKA (akan tutup otomatis)", color: "var(--success)" }
+      : { text: "Portal DITUTUP (jadwal berakhir)", color: "var(--danger)" };
+  }
+
+  return { text: "Isi jadwal untuk melihat preview", color: "var(--text-muted)" };
+}
 
 export function PortalSettingsModal({
   isOpen,
@@ -27,35 +66,36 @@ export function PortalSettingsModal({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const initializedForOpenRef = useRef(false);
 
-  // Sinkronisasi state awal dari status sistem yang berlaku
+  // Sinkronisasi state awal hanya sekali saat modal dibuka agar polling latar tidak mereset input
   useEffect(() => {
-    if (!isOpen || !currentStatus) return;
-    setMode((currentStatus.portal_mode as Mode) ?? "manual");
-    setManualOpen(currentStatus.portal_open);
-    setOpenAt(isoToWibInput(currentStatus.scheduled_open_at));
-    setCloseAt(isoToWibInput(currentStatus.scheduled_close_at));
-    setNote(currentStatus.portal_note ?? "");
-    setValidationError(null);
+    if (!isOpen) {
+      initializedForOpenRef.current = false;
+      return;
+    }
+    if (!initializedForOpenRef.current && currentStatus) {
+      initializedForOpenRef.current = true;
+      setMode((currentStatus.portal_mode as Mode) ?? "manual");
+      setManualOpen(currentStatus.portal_open);
+      setOpenAt(isoToWibInput(currentStatus.scheduled_open_at));
+      setCloseAt(isoToWibInput(currentStatus.scheduled_close_at));
+      setNote(currentStatus.portal_note ?? "");
+      setValidationError(null);
+    }
   }, [isOpen, currentStatus]);
 
   if (!isOpen) return null;
 
   const validate = (): string | null => {
-    if (mode === "scheduled") {
-      const openIso = wibInputToIso(openAt);
-      const closeIso = wibInputToIso(closeAt);
-
-      if (!openAt && !closeAt) {
-        return "Isi minimal satu jadwal (buka atau tutup) untuk mode Terjadwal.";
-      }
-      if (openIso && closeIso) {
-        const openTs = new Date(openIso).getTime();
-        const closeTs = new Date(closeIso).getTime();
-        if (closeTs <= openTs) {
-          return "Jadwal tutup harus setelah jadwal buka.";
-        }
-      }
+    if (mode !== "scheduled") return null;
+    const openIso = wibInputToIso(openAt);
+    const closeIso = wibInputToIso(closeAt);
+    if (!openAt && !closeAt) {
+      return "Isi minimal satu jadwal (buka atau tutup) untuk mode Terjadwal.";
+    }
+    if (openIso && closeIso && new Date(closeIso).getTime() <= new Date(openIso).getTime()) {
+      return "Jadwal tutup harus setelah jadwal buka.";
     }
     return null;
   };
@@ -101,52 +141,7 @@ export function PortalSettingsModal({
     }
   };
 
-  // Preview status yang akan terlihat mahasiswa
-  const renderPreview = () => {
-    if (mode === "manual") {
-      return manualOpen ? (
-        <span style={{ color: "var(--success)", fontWeight: 700 }}>● Portal DIBUKA (manual)</span>
-      ) : (
-        <span style={{ color: "var(--danger)", fontWeight: 700 }}>○ Portal DITUTUP (manual)</span>
-      );
-    }
-
-    const openIso = wibInputToIso(openAt);
-    const closeIso = wibInputToIso(closeAt);
-    const now = Date.now();
-
-    if (openIso && closeIso) {
-      const openTs = new Date(openIso).getTime();
-      const closeTs = new Date(closeIso).getTime();
-      if (now < openTs) {
-        return <span style={{ color: "#1d4ed8", fontWeight: 700 }}>⏳ Mahasiswa melihat hitung mundur pembukaan</span>;
-      }
-      if (now >= openTs && now < closeTs) {
-        return <span style={{ color: "var(--success)", fontWeight: 700 }}>● Portal DIBUKA (akan tutup otomatis)</span>;
-      }
-      return <span style={{ color: "var(--danger)", fontWeight: 700 }}>○ Portal DITUTUP (jadwal berakhir)</span>;
-    }
-
-    if (openIso) {
-      const openTs = new Date(openIso).getTime();
-      return now < openTs ? (
-        <span style={{ color: "#1d4ed8", fontWeight: 700 }}>⏳ Mahasiswa melihat hitung mundur pembukaan</span>
-      ) : (
-        <span style={{ color: "var(--success)", fontWeight: 700 }}>● Portal DIBUKA (terjadwal)</span>
-      );
-    }
-
-    if (closeIso) {
-      const closeTs = new Date(closeIso).getTime();
-      return now < closeTs ? (
-        <span style={{ color: "var(--success)", fontWeight: 700 }}>● Portal DIBUKA (akan tutup otomatis)</span>
-      ) : (
-        <span style={{ color: "var(--danger)", fontWeight: 700 }}>○ Portal DITUTUP (jadwal berakhir)</span>
-      );
-    }
-
-    return <span style={{ color: "var(--text-muted)" }}>— Isi jadwal untuk melihat preview</span>;
-  };
+  const preview = getPreviewStatus(mode, manualOpen, openAt, closeAt);
 
   return (
     <div
@@ -161,19 +156,17 @@ export function PortalSettingsModal({
         backgroundColor: "rgba(15, 23, 42, 0.5)",
         backdropFilter: "blur(4px)",
       }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div
         className="card"
         style={{
           width: "100%",
-          maxWidth: 520,
+          maxWidth: 540,
+          maxHeight: "min(90vh, 720px)",
+          overflowY: "auto",
           borderRadius: "var(--radius-xl)",
           backgroundColor: "#ffffff",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
-          overflow: "hidden",
         }}
       >
         {/* Header */}
@@ -189,7 +182,7 @@ export function PortalSettingsModal({
         >
           <div>
             <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "var(--text-main)" }}>
-              🗓 Atur Jadwal Portal
+              Atur Jadwal Portal
             </h2>
             <p style={{ margin: "0.2rem 0 0", fontSize: "0.8rem", color: "var(--text-muted)" }}>
               Kelola buka/tutup portal pemilihan KRS
@@ -201,22 +194,20 @@ export function PortalSettingsModal({
             style={{
               background: "none",
               border: "none",
-              fontSize: "1.25rem",
+              fontSize: "0.82rem",
+              fontWeight: 700,
               cursor: "pointer",
               color: "var(--text-muted)",
-              padding: "0.25rem",
-              lineHeight: 1,
+              padding: "0.25rem 0.5rem",
               flexShrink: 0,
             }}
-            aria-label="Tutup"
           >
-            ✕
+            Tutup
           </button>
         </div>
 
         {/* Body */}
         <div style={{ padding: "1.5rem" }}>
-          {/* Pilih Mode */}
           <div style={{ marginBottom: "1.25rem" }}>
             <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--text-body)", marginBottom: "0.5rem" }}>
               Mode Kontrol Portal
@@ -238,7 +229,6 @@ export function PortalSettingsModal({
                     fontSize: "0.85rem",
                     fontWeight: mode === m ? 700 : 500,
                     color: mode === m ? "var(--primary)" : "var(--text-body)",
-                    transition: "all 0.15s",
                   }}
                 >
                   <input
@@ -252,13 +242,12 @@ export function PortalSettingsModal({
                     }}
                     style={{ accentColor: "var(--primary)" }}
                   />
-                  {m === "manual" ? "🔧 Manual" : "📅 Terjadwal"}
+                  {m === "manual" ? "Manual" : "Terjadwal"}
                 </label>
               ))}
             </div>
           </div>
 
-          {/* Mode Manual */}
           {mode === "manual" && (
             <div
               style={{
@@ -289,7 +278,6 @@ export function PortalSettingsModal({
                       fontSize: "0.85rem",
                       fontWeight: manualOpen === val ? 700 : 500,
                       color: manualOpen === val ? (val ? "var(--success)" : "var(--danger)") : "var(--text-muted)",
-                      transition: "all 0.15s",
                     }}
                   >
                     <input
@@ -299,14 +287,13 @@ export function PortalSettingsModal({
                       onChange={() => setManualOpen(val)}
                       style={{ accentColor: val ? "var(--success)" : "var(--danger)" }}
                     />
-                    {val ? "● Buka Portal" : "○ Tutup Portal"}
+                    {val ? "Buka Portal" : "Tutup Portal"}
                   </label>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Mode Terjadwal */}
           {mode === "scheduled" && (
             <div
               style={{
@@ -320,84 +307,49 @@ export function PortalSettingsModal({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "0.85rem",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                  gap: "1rem",
                 }}
               >
-                <div>
-                  <label style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-body)", display: "block", marginBottom: "0.3rem" }}>
-                    📅 Jadwal Buka (WIB)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={openAt}
-                    onChange={(e) => {
-                      setOpenAt(e.target.value);
-                      setValidationError(null);
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "0.5rem 0.6rem",
-                      borderRadius: "var(--radius-sm)",
-                      border: "1.5px solid var(--border-light)",
-                      fontSize: "0.82rem",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                  {openAt && (
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>
-                      {formatWIBDateTime(wibInputToIso(openAt))}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-body)", display: "block", marginBottom: "0.3rem" }}>
-                    🔒 Jadwal Tutup (WIB)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={closeAt}
-                    onChange={(e) => {
-                      setCloseAt(e.target.value);
-                      setValidationError(null);
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "0.5rem 0.6rem",
-                      borderRadius: "var(--radius-sm)",
-                      border: "1.5px solid var(--border-light)",
-                      fontSize: "0.82rem",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                  {closeAt && (
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>
-                      {formatWIBDateTime(wibInputToIso(closeAt))}
-                    </div>
-                  )}
-                </div>
+                <WibDateTimeField
+                  label="Jadwal Buka (WIB)"
+                  value={openAt}
+                  disabled={saving}
+                  onChange={(val) => {
+                    setOpenAt(val);
+                    setValidationError(null);
+                  }}
+                />
+                <WibDateTimeField
+                  label="Jadwal Tutup (WIB)"
+                  value={closeAt}
+                  disabled={saving}
+                  onChange={(val) => {
+                    setCloseAt(val);
+                    setValidationError(null);
+                  }}
+                />
               </div>
               <div
                 style={{
                   marginTop: "0.75rem",
                   fontSize: "0.75rem",
-                  color: "#64748b",
+                  color: "#475569",
                   backgroundColor: "#eff6ff",
                   border: "1px solid #bfdbfe",
                   borderRadius: "var(--radius-sm)",
-                  padding: "0.4rem 0.6rem",
+                  padding: "0.45rem 0.65rem",
                   lineHeight: 1.45,
                 }}
               >
-                💡 Semua waktu dalam WIB (UTC+7). Kosongkan jadwal buka untuk mode &ldquo;tutup otomatis saja&rdquo;, atau kosongkan jadwal tutup untuk membuka tanpa batas waktu.
+                Semua waktu menggunakan WIB (UTC+7). Kosongkan jadwal buka untuk mode tutup otomatis saja, atau kosongkan jadwal tutup untuk membuka tanpa batas waktu.
               </div>
             </div>
           )}
 
-          {/* Catatan / Pengumuman */}
           <div style={{ marginBottom: "1.25rem" }}>
             <label style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--text-body)", display: "block", marginBottom: "0.3rem" }}>
-              📢 Catatan / Pengumuman untuk Mahasiswa <span style={{ fontWeight: 400, color: "var(--text-muted)" }}>(opsional)</span>
+              Catatan / Pengumuman untuk Mahasiswa <span style={{ fontWeight: 400, color: "var(--text-muted)" }}>(opsional)</span>
             </label>
             <textarea
               value={note}
@@ -421,7 +373,6 @@ export function PortalSettingsModal({
             </div>
           </div>
 
-          {/* Preview Status */}
           <div
             style={{
               padding: "0.6rem 0.85rem",
@@ -436,10 +387,9 @@ export function PortalSettingsModal({
             }}
           >
             <span style={{ color: "var(--text-muted)", fontWeight: 600, flexShrink: 0 }}>Preview mahasiswa:</span>
-            {renderPreview()}
+            <span style={{ color: preview.color, fontWeight: 700 }}>{preview.text}</span>
           </div>
 
-          {/* Error */}
           {validationError && (
             <div
               style={{
@@ -453,11 +403,10 @@ export function PortalSettingsModal({
                 fontWeight: 600,
               }}
             >
-              ⚠ {validationError}
+              {validationError}
             </div>
           )}
 
-          {/* Tombol Aksi */}
           <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
             <button
               type="button"
@@ -481,10 +430,7 @@ export function PortalSettingsModal({
                   <span>Menyimpan...</span>
                 </>
               ) : (
-                <>
-                  <span>✓</span>
-                  <span>Simpan Pengaturan</span>
-                </>
+                <span>Simpan Pengaturan</span>
               )}
             </button>
           </div>

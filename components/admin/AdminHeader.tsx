@@ -76,7 +76,7 @@ export function AdminHeader({
                   border: `1px solid ${portalOpen ? "var(--success-border)" : "var(--danger-border)"}`,
                 }}
               >
-                {portalOpen ? "● PORTAL DIBUKA" : "○ PORTAL DITUTUP"}
+                {portalOpen ? "PORTAL DIBUKA" : "PORTAL DITUTUP"}
               </span>
               {status?.portal_mode && (
                 <span
@@ -90,7 +90,7 @@ export function AdminHeader({
                     border: `1px solid ${status.portal_mode === "scheduled" ? "#bfdbfe" : "#e2e8f0"}`,
                   }}
                 >
-                  {status.portal_mode === "scheduled" ? "🗓 TERJADWAL" : "🔧 MANUAL"}
+                  {status.portal_mode === "scheduled" ? "TERJADWAL" : "MANUAL"}
                 </span>
               )}
               <span
@@ -176,7 +176,7 @@ export function AdminHeader({
               style={{ fontSize: "0.85rem", padding: "0.6rem 1rem" }}
               title="Atur mode manual atau jadwal buka/tutup otomatis (WIB)"
             >
-              🗓 Atur Jadwal Portal
+              Atur Jadwal Portal
             </button>
           )}
 
@@ -252,7 +252,6 @@ export function AdminHeader({
                 }}
                 title="Bersihkan sesi mahasiswa yang sudah keluar atau idle"
               >
-                <span>🧹</span>
                 <span>Sapukan Sesi Tertahan</span>
               </button>
             )}

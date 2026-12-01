@@ -55,7 +55,7 @@ export function PortalStatusBanner({
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "0.4rem",
+            justifyContent: "center",
             backgroundColor: "#eff6ff",
             color: "#1d4ed8",
             padding: "0.25rem 0.75rem",
@@ -67,7 +67,6 @@ export function PortalStatusBanner({
             marginBottom: "0.6rem",
           }}
         >
-          <span style={{ fontSize: "0.85rem" }}>⏳</span>
           <span>Portal Segera Dibuka</span>
         </div>
 
@@ -149,8 +148,7 @@ export function PortalStatusBanner({
               textAlign: "left",
             }}
           >
-            <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: "0.15rem", display: "flex", alignItems: "center", gap: "0.3rem" }}>
-              <span>📢</span>
+            <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: "0.15rem" }}>
               <span>Catatan Prodi / Pengumuman:</span>
             </div>
             <div style={{ lineHeight: 1.45 }}>{note}</div>
@@ -169,7 +167,7 @@ export function PortalStatusBanner({
             fontWeight: 500,
           }}
         >
-          💡 <strong>Tips:</strong> Anda sudah dapat melakukan <strong>Periksa NIM</strong> dan meninjau <strong>Jadwal &amp; Kuota</strong> terlebih dahulu. Tombol antrian akan terbuka otomatis saat hitung mundur selesai.
+          <strong>Catatan:</strong> Anda sudah dapat melakukan <strong>Periksa NIM</strong> dan meninjau <strong>Jadwal &amp; Kuota</strong> terlebih dahulu. Tombol antrian akan terbuka otomatis saat hitung mundur selesai.
         </div>
 
         {onRefresh && (
@@ -215,8 +213,7 @@ export function PortalStatusBanner({
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 800 }}>
-            <span>⏱️</span>
+          <div style={{ fontWeight: 800 }}>
             <span>PORTAL TERJADWAL BUKA</span>
           </div>
           <div
@@ -264,8 +261,7 @@ export function PortalStatusBanner({
           lineHeight: 1.45,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 800, marginBottom: "0.25rem", color: "#dc2626" }}>
-          <span>🔒</span>
+        <div style={{ fontWeight: 800, marginBottom: "0.25rem", color: "#dc2626" }}>
           <span>PORTAL PEMILIHAN DITUTUP</span>
         </div>
         <div>
@@ -291,7 +287,7 @@ export function PortalStatusBanner({
               color: "#7f1d1d",
             }}
           >
-            📢 Catatan Admin: {note}
+            Catatan Admin: {note}
           </div>
         )}
 
