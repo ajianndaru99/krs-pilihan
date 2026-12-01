@@ -32,7 +32,8 @@ export function AdminModal({ modal, onClose }: AdminModalProps) {
   const isDanger = modal.type === "danger";
   const isWarning = modal.type === "warning";
   const isSuccess = modal.type === "success";
-  const isConfirm = modal.type === "confirm" || isDanger;
+  // Error popup tanpa onConfirm cukup menampilkan tombol Tutup, bukan Batal / Ya, Lanjutkan
+  const isConfirm = modal.type === "confirm" || (isDanger && Boolean(modal.onConfirm));
   const isPrompt = modal.type === "prompt";
 
   const getHeaderColor = () => {

@@ -768,33 +768,38 @@ export default function AdminPage() {
 
   // Handler Reset Data Uji Coba
   const handleResetDataUji = async (confirmCode: string) => {
-    const { data, error } = await supabase.rpc("admin_reset_data_uji", {
-      p_confirm_code: confirmCode,
-    });
-    if (error) {
-      showAdminPopup("danger", "Gagal Mereset Data Uji", error.message);
-      return;
-    }
-    interface ResetResponse {
-      ok?: boolean;
-      error?: string;
-      message?: string;
-      pendaftaran_dihapus?: number;
-      antrian_dihapus?: number;
-      mahasiswa_dummy_dihapus?: number;
-    }
-    const res = data as ResetResponse | null;
-    if (res?.ok) {
-      loadAdminData();
-      showAdminPopup(
-        "success",
-        "Pembersihan Data Selesai",
-        `Data uji coba dibersihkan: ${res.pendaftaran_dihapus || 0} pendaftaran, ${
-          res.antrian_dihapus || 0
-        } antrian, dan ${res.mahasiswa_dummy_dihapus || 0} mahasiswa dummy.`
-      );
-    } else {
-      showAdminPopup("danger", "Gagal Reset", res?.error || "Gagal mereset data uji.");
+    try {
+      const { data, error } = await supabase.rpc("admin_reset_data_uji", {
+        p_confirm_code: confirmCode,
+      });
+      if (error) {
+        showAdminPopup("danger", "Gagal Mereset Data Uji", error.message);
+        return;
+      }
+      interface ResetResponse {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        pendaftaran_dihapus?: number;
+        antrian_dihapus?: number;
+        mahasiswa_dummy_dihapus?: number;
+      }
+      const res = data as ResetResponse | null;
+      if (res?.ok) {
+        await Promise.all([loadStaticData(), loadAdminData()]);
+        showAdminPopup(
+          "success",
+          "Pembersihan Data Selesai",
+          `Data uji coba dibersihkan: ${res.pendaftaran_dihapus || 0} pendaftaran, ${
+            res.antrian_dihapus || 0
+          } antrian, dan ${res.mahasiswa_dummy_dihapus || 0} mahasiswa dummy.`
+        );
+      } else {
+        showAdminPopup("danger", "Gagal Reset", res?.error || "Gagal mereset data uji.");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan koneksi saat mereset data.";
+      showAdminPopup("danger", "Gagal Mereset Data Uji", msg);
     }
   };
 
