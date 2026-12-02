@@ -2,6 +2,8 @@
 // Generator template HTML email resmi FAPERTA INSTIPER
 // Semua styling inline CSS agar kompatibel dengan Gmail App, Apple Mail, Outlook
 
+import { formatWaktuDaftarWib } from "@/lib/portal-schedule";
+
 export interface JadwalItem {
   hari: string;
   jam_mulai: string;
@@ -38,9 +40,12 @@ function formatNama(nama: string, kelas?: string): string {
   if (!nama) return "";
   let clean = nama.replace(/^Proyek\s+/i, "");
   if (kelas) {
-    clean = clean.replace(new RegExp(`\\s+${kelas}$`, "i"), "");
+    const escaped = kelas.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (escaped) {
+      clean = clean.replace(new RegExp(`\\s+${escaped}$`, "i"), "");
+    }
   } else {
-    clean = clean.replace(/\s+[A-D]$/i, "");
+    clean = clean.replace(/\s+[A-E]$/i, "");
   }
   clean = clean.trim();
   return clean.length > 0 ? clean.charAt(0).toUpperCase() + clean.slice(1) : clean;
@@ -53,16 +58,8 @@ export function generateKrsEmailHtml(data: BuktiEmailData): string {
       ? logo_url
       : "https://raw.githubusercontent.com/ajianndaru99/krs-pilihan/main/public/logo-instiper.png";
 
-  const waktuFormatted = waktu_daftar
-    ? new Date(waktu_daftar).toLocaleString("id-ID", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Jakarta",
-      }) + " WIB"
-    : "-";
+  const waktuFormatted = formatWaktuDaftarWib(waktu_daftar);
+  const hasProyek = pilihan.some((item) => item.jenis === "proyek");
 
   const barisMatkulHtml = pilihan
     .map((item, i) => {
@@ -79,11 +76,11 @@ export function generateKrsEmailHtml(data: BuktiEmailData): string {
       const bgRow = i % 2 === 0 ? "#ffffff" : "#f8fafc";
       return `
         <tr style="background-color:${bgRow};">
-          <td style="padding:8px 10px;text-align:center;border-bottom:1px solid #e2e8f0;font-weight:600;color:#334155;">${i + 1}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${formatNama(item.nama, item.kelas)}</td>
-          <td style="padding:8px 10px;text-align:center;border-bottom:1px solid #e2e8f0;text-transform:capitalize;color:#334155;">${item.jenis === "proyek" ? "Proyek" : "Matkul"}</td>
-          <td style="padding:8px 10px;text-align:center;border-bottom:1px solid #e2e8f0;font-weight:700;color:#166534;">${item.kelas || (item.jenis === "proyek" ? "Semua" : "-")}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:13px;">${jadwalStr}</td>
+          <td style="padding:8px 6px;text-align:center;border-bottom:1px solid #e2e8f0;font-weight:600;color:#334155;white-space:nowrap;">${i + 1}</td>
+          <td style="padding:8px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${formatNama(item.nama, item.kelas)}</td>
+          <td style="padding:8px 6px;text-align:center;border-bottom:1px solid #e2e8f0;text-transform:capitalize;color:#334155;white-space:nowrap;">${item.jenis === "proyek" ? "Proyek" : "Matkul"}</td>
+          <td style="padding:8px 10px;text-align:center;border-bottom:1px solid #e2e8f0;font-weight:700;color:#166534;white-space:nowrap;">${item.kelas || (item.jenis === "proyek" ? "Semua" : "-")}</td>
+          <td style="padding:8px 8px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:12.5px;white-space:nowrap;">${jadwalStr}</td>
         </tr>`;
     })
     .join("");
@@ -156,16 +153,18 @@ export function generateKrsEmailHtml(data: BuktiEmailData): string {
 
           <!-- TABEL MATA KULIAH TERPILIH -->
           <tr>
-            <td style="padding:0 32px 28px;">
-              <div style="font-weight:800;font-size:14px;color:#1e293b;margin-bottom:12px;">Mata Kuliah &amp; Proyek Terpilih</div>
-              <table cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;font-size:13px;">
+            <td style="padding:0 24px 28px;">
+              <div style="font-weight:800;font-size:14px;color:#1e293b;margin-bottom:12px;">${
+                hasProyek ? "Mata Kuliah &amp; Proyek Terpilih" : "Mata Kuliah Pilihan Terpilih"
+              }</div>
+              <table cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;font-size:12.5px;">
                 <thead>
                   <tr style="background-color:#f1f5f9;">
-                    <th style="padding:9px 10px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;width:32px;">No</th>
-                    <th style="padding:9px 10px;text-align:left;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;">Nama</th>
-                    <th style="padding:9px 10px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;width:60px;">Jenis</th>
-                    <th style="padding:9px 10px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;width:48px;">Kelas</th>
-                    <th style="padding:9px 10px;text-align:left;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;">Jadwal</th>
+                    <th style="padding:9px 6px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;width:28px;white-space:nowrap;">No</th>
+                    <th style="padding:9px 8px;text-align:left;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;">Nama</th>
+                    <th style="padding:9px 6px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;width:54px;white-space:nowrap;">Jenis</th>
+                    <th style="padding:9px 10px;text-align:center;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;white-space:nowrap;width:1%;">Kelas</th>
+                    <th style="padding:9px 8px;text-align:left;border-bottom:1.5px solid #cbd5e1;color:#334155;font-weight:700;white-space:nowrap;width:1%;">Jadwal</th>
                   </tr>
                 </thead>
                 <tbody>

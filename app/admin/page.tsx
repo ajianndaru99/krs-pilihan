@@ -301,13 +301,17 @@ export default function AdminPage() {
                 lastAlertIdRef.current = typeof resObj.latest_id === "number" ? resObj.latest_id : 0;
               }
 
-              // Pop-up hanya untuk event baru setelah sinkronisasi cursor pertama
+              // Pop-up hanya untuk alert pendaftaran mental/error mahasiswa (bukan aktivitas toggle/pengaturan admin)
               if (!isFirstCursorSync) {
                 const parsedAlerts = parseAlertsData(alertRes);
                 if (parsedAlerts.length > 0) {
-                  const firstError = parsedAlerts.find((a) => a.level === "error" || a.level === "warning");
-                  if (firstError) {
-                    setIncomingAlert(firstError);
+                  const firstMentalAlert = parsedAlerts.find(
+                    (a) =>
+                      a.event_type === "DAFTAR_MENTAL" ||
+                      (a.level === "error" && !a.event_type.startsWith("ADMIN_") && a.nim !== "-")
+                  );
+                  if (firstMentalAlert) {
+                    setIncomingAlert(firstMentalAlert);
                   }
                 }
               }
@@ -1407,12 +1411,12 @@ export default function AdminPage() {
       {/* POP-UP PERINGATAN DATA PENDAFTARAN MENTAL (Otomatis & Real-time) */}
       {incomingAlert && (
         <div
-          className="modal-backdrop"
+          className="modal-overlay"
           onClick={() => setIncomingAlert(null)}
           style={{ zIndex: 9999, backgroundColor: "rgba(15, 23, 42, 0.75)" }}
         >
           <div
-            className="modal-content"
+            className="modal-dialog"
             onClick={(e) => e.stopPropagation()}
             style={{
               maxWidth: 480,

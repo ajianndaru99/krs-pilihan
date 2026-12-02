@@ -4,6 +4,42 @@
 // ==============================================================================
 
 /**
+ * Parse string timestamp dari RPC hasil_saya ('YYYY-MM-DD HH:MM:SS' sudah WIB tanpa offset)
+ * menjadi Date akurat agar server UTC (Vercel) tidak menggeser jam +7 lagi.
+ */
+export function parseWibNaiveTimestamp(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = hasZone ? trimmed : `${trimmed.replace(" ", "T")}+07:00`;
+  const parsed = new Date(normalized);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/**
+ * Format timestamp pendaftaran WIB ke tampilan lengkap (mis. "2 Desember 2026 pukul 09.41 WIB").
+ */
+export function formatWaktuDaftarWib(
+  raw: string | null | undefined,
+  options: { includeSeconds?: boolean } = {}
+): string {
+  if (!raw) return "-";
+  const d = parseWibNaiveTimestamp(raw);
+  if (!d) return raw;
+  const formatted = d.toLocaleString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(options.includeSeconds ? { second: "2-digit" as const } : {}),
+    timeZone: "Asia/Jakarta",
+  });
+  return `${formatted} WIB`;
+}
+
+/**
  * Format string ISO ke format tanggal dan jam Indonesia (Zona Waktu WIB).
  * Contoh: "Kamis, 26 Nov 2026, 08:00 WIB"
  */

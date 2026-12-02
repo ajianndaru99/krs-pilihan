@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { callRpcResilient, formatFriendlySystemError } from "@/lib/rpc-resilient";
 import { Offering } from "@/lib/types";
 
 interface ScheduleOverviewModalProps {
@@ -12,6 +12,8 @@ interface ScheduleOverviewModalProps {
 export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModalProps) {
   const [offerings, setOfferings] = useState<Offering[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [selectedClass, setSelectedClass] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -24,26 +26,38 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
     let isMounted = true;
     const fetchOfferings = async () => {
       setLoading(true);
+      setLoadError(null);
       try {
-        const { data, error } = await supabase.rpc("jadwal_kuliah_publik");
-        if (error) throw error;
-        const res = data as { ok: boolean; offerings: Offering[] } | null;
-        if (isMounted && res?.ok && Array.isArray(res.offerings)) {
-          setOfferings(res.offerings);
+        const { data, error } = await callRpcResilient<{ ok?: boolean; offerings?: Offering[]; error?: string }>(
+          "jadwal_kuliah_publik",
+          undefined,
+          { maxRetries: 2, baseDelayMs: 600, timeoutMs: 10000 }
+        );
+        if (!isMounted) return;
+        if (error) {
+          setLoadError(formatFriendlySystemError(error, "Gagal memuat daftar mata kuliah & jadwal."));
+          return;
         }
-      } catch {
-        // Gagal memuat jadwal secara hening
+        if (data?.ok && Array.isArray(data.offerings)) {
+          setOfferings(data.offerings);
+        } else {
+          setLoadError(data?.error || "Daftar mata kuliah & jadwal belum tersedia.");
+        }
+      } catch (err: unknown) {
+        if (isMounted) {
+          setLoadError(formatFriendlySystemError(err, "Gagal memuat daftar mata kuliah & jadwal."));
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
     };
 
-    fetchOfferings();
+    void fetchOfferings();
 
     return () => {
       isMounted = false;
     };
-  }, [isOpen, offerings.length]);
+  }, [isOpen, offerings.length, reloadTick]);
 
   if (!isOpen) return null;
 
@@ -281,7 +295,21 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
         >
           {loading ? (
             <div style={{ textAlign: "center", padding: "2rem", color: "var(--text-muted)", fontSize: "0.85rem" }}>
-              Memuat daftar mata kuliah & jadwal...
+              Memuat daftar mata kuliah &amp; jadwal...
+            </div>
+          ) : loadError && offerings.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "1.75rem 1rem" }}>
+              <p style={{ color: "var(--danger)", fontSize: "0.85rem", fontWeight: 600, margin: "0 0 0.85rem" }}>
+                {loadError}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setReloadTick((n) => n + 1)}
+                style={{ padding: "0.45rem 1rem", fontSize: "0.825rem" }}
+              >
+                Coba Muat Ulang
+              </button>
             </div>
           ) : filteredOfferings.length === 0 ? (
             <div style={{ textAlign: "center", padding: "2rem", color: "var(--text-muted)", fontSize: "0.85rem" }}>

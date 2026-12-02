@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState, useEffect, useRef } from "react";
+import { callRpcResilient, formatFriendlySystemError } from "@/lib/rpc-resilient";
 
 interface LaporKendalaModalProps {
   nim: string;
@@ -25,6 +25,7 @@ export function LaporKendalaModal({
   const [alasan, setAlasan] = useState("");
   const [kontak, setKontak] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (nama) {
@@ -36,6 +37,7 @@ export function LaporKendalaModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const cleanNim = nim.trim();
     const cleanNama = studentNama.trim() || nama.trim();
     const cleanAlasan = alasan.trim();
@@ -54,21 +56,26 @@ export function LaporKendalaModal({
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
-      const { data, error } = await supabase.rpc("lapor_kendala_mahasiswa", {
-        p_nim: cleanNim,
-        p_nama: cleanNama,
-        p_kategori: kategori,
-        p_alasan: cleanAlasan,
-        p_kontak: cleanKontak,
-      });
+      const { data, error } = await callRpcResilient<{ ok?: boolean; error?: string; message?: string }>(
+        "lapor_kendala_mahasiswa",
+        {
+          p_nim: cleanNim,
+          p_nama: cleanNama,
+          p_kategori: kategori,
+          p_alasan: cleanAlasan,
+          p_kontak: cleanKontak,
+        },
+        { isSafeToRetry: false, timeoutMs: 12000 }
+      );
 
       if (error) {
-        throw new Error(error.message);
+        throw new Error(formatFriendlySystemError(error, "Gagal mengirimkan laporan kendala."));
       }
 
-      const res = data as { ok?: boolean; error?: string; message?: string } | null;
+      const res = data;
       if (res && res.ok === false) {
         throw new Error(res.error || "Gagal mengirimkan laporan kendala.");
       }
@@ -81,9 +88,10 @@ export function LaporKendalaModal({
       setKontak("");
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat mengirim laporan.";
+      const msg = formatFriendlySystemError(err, "Terjadi kesalahan saat mengirim laporan.");
       onError(msg);
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

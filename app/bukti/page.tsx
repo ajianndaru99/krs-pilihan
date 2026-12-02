@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
+import { formatWaktuDaftarWib } from "@/lib/portal-schedule";
+import { callRpcResilient, formatFriendlySystemError } from "@/lib/rpc-resilient";
 import { QrCode } from "@/lib/qr-generator";
 import { LaporKendalaModal } from "@/components/student/LaporKendalaModal";
 
@@ -50,12 +52,14 @@ function formatOfferingName(nama: string, kelas?: string): string {
   let clean = nama;
   // Hapus hanya kata "Proyek " di awal nama (kata Ketrampilan/Keterampilan tetap dipertahankan)
   clean = clean.replace(/^Proyek\s+/i, "");
-  // Hapus suffix kelas di akhir nama jika ada (misal " A", " B", " C", " D")
+  // Hapus suffix kelas di akhir nama jika ada (misal " A", " B", " C", " D", " E")
   if (kelas) {
-    const classRegex = new RegExp(`\\s+${kelas}$`, "i");
-    clean = clean.replace(classRegex, "");
+    const escaped = kelas.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (escaped) {
+      clean = clean.replace(new RegExp(`\\s+${escaped}$`, "i"), "");
+    }
   } else {
-    clean = clean.replace(/\s+[A-D]$/i, "");
+    clean = clean.replace(/\s+[A-E]$/i, "");
   }
   clean = clean.trim();
   if (clean.length > 0) {
@@ -101,18 +105,22 @@ export default function BuktiPage() {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const { data: resData, error } = await supabase.rpc("hasil_saya", {
-        p_nim: targetNim.trim(),
-        p_token: targetToken ? targetToken.trim() : null,
-      });
+      const { data: resData, error } = await callRpcResilient<BuktiData & { ok?: boolean; error?: string }>(
+        "hasil_saya",
+        {
+          p_nim: targetNim.trim(),
+          p_token: targetToken ? targetToken.trim() : null,
+        },
+        { maxRetries: 2, baseDelayMs: 600, timeoutMs: 10000 }
+      );
 
       if (error) {
-        setErrorMessage(error.message || "Gagal memuat bukti pendaftaran.");
+        setErrorMessage(formatFriendlySystemError(error, "Gagal memuat bukti pendaftaran."));
         setShowLookupInput(true);
         return;
       }
 
-      const res = (resData as (BuktiData & { ok?: boolean; error?: string }) | null) || null;
+      const res = resData || null;
       if (!res || res.ok === false) {
         setErrorMessage(res?.error || "Data pendaftaran tidak ditemukan untuk NIM tersebut.");
         setShowLookupInput(true);
@@ -308,6 +316,8 @@ export default function BuktiPage() {
   };
 
   const hasPilihan = Boolean(pendaftaran.pilihan && pendaftaran.pilihan.length > 0);
+  const hasProyek = Boolean(pendaftaran.pilihan?.some((item) => item.jenis === "proyek"));
+  const waktuDaftarFormatted = formatWaktuDaftarWib(pendaftaran.waktu_daftar, { includeSeconds: true });
 
   return (
     <div className="container" style={{ maxWidth: 850, paddingBottom: "1.25rem" }}>
@@ -454,7 +464,7 @@ export default function BuktiPage() {
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Waktu Daftar</span>
               <span suppressHydrationWarning style={{ color: "#0f172a", fontWeight: 600 }}>
-                {pendaftaran.waktu_daftar ? new Date(pendaftaran.waktu_daftar).toLocaleString("id-ID") : "-"}
+                {waktuDaftarFormatted}
               </span>
             </div>
             {sentEmail && (
@@ -509,7 +519,7 @@ export default function BuktiPage() {
           {/* Daftar Kartu Pilihan Terpilih */}
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
             <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#334155" }}>
-              Mata Kuliah / Proyek Terpilih:
+              {hasProyek ? "Mata Kuliah & Proyek Terpilih:" : "Mata Kuliah Pilihan Terpilih:"}
             </div>
 
             {hasPilihan ? (
@@ -731,7 +741,9 @@ export default function BuktiPage() {
               FAKULTAS PERTANIAN
             </h3>
             <h4 style={{ fontSize: "0.875rem", fontWeight: 700, color: "#334155", margin: 0 }}>
-              TANDA BUKTI PEMILIHAN MATA KULIAH PILIHAN DAN PROYEK
+              {hasProyek
+                ? "TANDA BUKTI PEMILIHAN MATA KULIAH PILIHAN DAN PROYEK"
+                : "TANDA BUKTI PEMILIHAN MATA KULIAH PILIHAN"}
             </h4>
             <p style={{ fontSize: "0.75rem", color: "#64748b", margin: "0.2rem 0 0 0" }}>
               Tahun Akademik Berjalan — Dokumen Registrasi Elektronik Sah
@@ -765,7 +777,7 @@ export default function BuktiPage() {
           </div>
           <div>
             <span style={{ color: "#64748b", display: "inline-block", width: 110 }}>Waktu Terdaftar:</span>
-            <span suppressHydrationWarning>{pendaftaran.waktu_daftar ? new Date(pendaftaran.waktu_daftar).toLocaleString("id-ID") : "-"}</span>
+            <span suppressHydrationWarning>{waktuDaftarFormatted}</span>
           </div>
           {sentEmail && (
             <div style={{ gridColumn: "span 2" }}>
@@ -775,7 +787,7 @@ export default function BuktiPage() {
           )}
         </div>
 
-        {/* Baris Judul Mata Kuliah & Proyek Terpilih (Jarak simetris seragam dengan baris di atasnya) */}
+        {/* Baris Judul Mata Kuliah Terpilih (Jarak simetris seragam dengan baris di atasnya) */}
         <div
           className="print-section-title"
           style={{
@@ -787,43 +799,45 @@ export default function BuktiPage() {
             paddingBottom: "0.5rem",
           }}
         >
-          Daftar Mata Kuliah &amp; Proyek Terpilih:
+          {hasProyek ? "Daftar Mata Kuliah & Proyek Terpilih:" : "Daftar Mata Kuliah Pilihan Terpilih:"}
         </div>
 
         {/* Tabel Mata Kuliah Terpilih */}
-        <div style={{ marginBottom: "1rem" }}>
+        <div style={{ marginBottom: "1rem", overflowX: "auto" }}>
           <table
             style={{
               width: "100%",
               borderCollapse: "collapse",
-              fontSize: "0.825rem",
+              fontSize: "0.8rem",
               textAlign: "left",
             }}
           >
             <thead>
               <tr style={{ backgroundColor: "#f1f5f9", borderBottom: "1.5px solid #cbd5e1" }}>
-                <th style={{ padding: "6px 6px", width: 32, textAlign: "center" }}>No</th>
-                <th style={{ padding: "6px 8px" }}>Mata Kuliah / Proyek</th>
-                <th style={{ padding: "6px 4px", width: 56, textAlign: "center" }}>Jenis</th>
-                <th style={{ padding: "6px 4px", width: 46, textAlign: "center" }}>Kelas</th>
-                <th style={{ padding: "6px 8px" }}>Jadwal & Ruang</th>
+                <th style={{ padding: "6px 6px", width: 28, textAlign: "center", whiteSpace: "nowrap" }}>No</th>
+                <th style={{ padding: "6px 8px" }}>
+                  {hasProyek ? "Mata Kuliah / Proyek" : "Mata Kuliah Pilihan"}
+                </th>
+                <th style={{ padding: "6px 6px", width: 52, textAlign: "center", whiteSpace: "nowrap" }}>Jenis</th>
+                <th style={{ padding: "6px 10px", width: "1%", textAlign: "center", whiteSpace: "nowrap" }}>Kelas</th>
+                <th style={{ padding: "6px 8px", width: "1%", whiteSpace: "nowrap" }}>Jadwal &amp; Ruang</th>
               </tr>
             </thead>
             <tbody>
               {hasPilihan ? (
                 pendaftaran.pilihan.map((item, index) => (
                   <tr key={item.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                    <td style={{ padding: "5px 6px", textAlign: "center" }}>{index + 1}</td>
+                    <td style={{ padding: "5px 6px", textAlign: "center", whiteSpace: "nowrap" }}>{index + 1}</td>
                     <td style={{ padding: "5px 8px", fontWeight: 600 }}>
                       {formatOfferingName(item.nama, item.kelas)}
                     </td>
-                    <td style={{ padding: "5px 4px", textAlign: "center", textTransform: "capitalize" }}>
+                    <td style={{ padding: "5px 6px", textAlign: "center", textTransform: "capitalize", whiteSpace: "nowrap" }}>
                       {item.jenis}
                     </td>
-                    <td style={{ padding: "5px 4px", textAlign: "center", fontWeight: 700 }}>
+                    <td style={{ padding: "5px 10px", textAlign: "center", fontWeight: 700, whiteSpace: "nowrap" }}>
                       {item.kelas || (item.jenis === "proyek" ? "Semua" : "A")}
                     </td>
-                    <td style={{ padding: "5px 8px", fontSize: "0.8rem", whiteSpace: "nowrap" }}>
+                    <td style={{ padding: "5px 8px", fontSize: "0.78rem", whiteSpace: "nowrap" }}>
                       {item.jadwal && item.jadwal.length > 0
                         ? item.jadwal
                             .map(

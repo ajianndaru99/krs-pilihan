@@ -140,7 +140,7 @@ export function EmailSetelahDaftarModal({
               margin: 0,
             }}
           >
-            Wajib isi Gmail untuk Arsip data
+            {nama ? `${nama} • ` : ""}Wajib isi Gmail untuk Arsip data
           </p>
         </div>
 

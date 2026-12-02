@@ -44,8 +44,11 @@ interface OfferingSelectorProps {
   needProyek?: number;
   isSubmitting: boolean;
   isRefreshingQuota?: boolean;
+  isLoadingOfferings?: boolean;
+  loadError?: string | null;
   hasQueue?: boolean;
   onRefreshQuota?: () => void;
+  onRetryLoad?: () => void;
   onToggleOffering: (offering: Offering, replaceOfferingId?: number) => void;
   onSubmitSelection: () => void;
   onLogout?: () => void;
@@ -57,8 +60,11 @@ export function OfferingSelector({
   remainingSeconds,
   isSubmitting,
   isRefreshingQuota,
+  isLoadingOfferings = false,
+  loadError = null,
   hasQueue = false,
   onRefreshQuota,
+  onRetryLoad,
   onToggleOffering,
   onSubmitSelection,
 }: OfferingSelectorProps) {
@@ -511,7 +517,54 @@ export function OfferingSelector({
 
       {/* 2. DAFTAR MATA KULIAH: FORMAT BARIS HORIZONTAL HIERARKI KOMPAK */}
       <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-        {filteredCourses.length === 0 ? (
+        {offerings.length === 0 && isLoadingOfferings ? (
+          <div
+            className="card"
+            style={{
+              padding: "2rem 1.5rem",
+              textAlign: "center",
+              borderRadius: "var(--radius-lg)",
+              color: "var(--text-muted)",
+            }}
+          >
+            <div className="spinner spinner-primary" style={{ marginBottom: "0.65rem" }} />
+            <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--text-main)" }}>
+              Memuat Daftar Mata Kuliah Pilihan...
+            </div>
+            <p style={{ fontSize: "0.8rem", margin: "0.25rem 0 0" }}>
+              Mengambil jadwal dan sisa kuota terkini dari server.
+            </p>
+          </div>
+        ) : offerings.length === 0 && loadError ? (
+          <div
+            className="card"
+            style={{
+              padding: "2rem 1.5rem",
+              textAlign: "center",
+              borderRadius: "var(--radius-lg)",
+              border: "1.5px solid var(--danger-border)",
+              backgroundColor: "#fef2f2",
+            }}
+          >
+            <div style={{ fontWeight: 800, fontSize: "0.95rem", color: "#b91c1c", marginBottom: "0.35rem" }}>
+              Gagal Memuat Daftar Mata Kuliah
+            </div>
+            <p style={{ fontSize: "0.825rem", color: "#991b1b", margin: "0 0 1rem", lineHeight: 1.5 }}>
+              {loadError}
+            </p>
+            {(onRetryLoad || onRefreshQuota) && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onRetryLoad || onRefreshQuota}
+                disabled={isLoadingOfferings || isRefreshingQuota}
+                style={{ fontSize: "0.85rem", padding: "0.55rem 1.25rem" }}
+              >
+                {isLoadingOfferings || isRefreshingQuota ? "Memuat Ulang..." : "Muat Ulang Daftar Mata Kuliah"}
+              </button>
+            )}
+          </div>
+        ) : filteredCourses.length === 0 ? (
           <div
             className="card"
             style={{
@@ -523,22 +576,37 @@ export function OfferingSelector({
           >
             <div style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>🔍</div>
             <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--text-main)" }}>
-              Tidak ada mata kuliah yang cocok
+              {offerings.length === 0 ? "Daftar Mata Kuliah Belum Tersedia" : "Tidak ada mata kuliah yang cocok"}
             </div>
             <p style={{ fontSize: "0.8rem", margin: "0.25rem 0 0.75rem" }}>
-              Coba sesuaikan kata kunci pencarian atau filter kuota Anda.
+              {offerings.length === 0
+                ? "Server sedang sibuk atau jadwal belum dipublikasikan."
+                : "Coba sesuaikan kata kunci pencarian atau filter kuota Anda."}
             </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setQuotaFilter("all");
-                setSearchQuery("");
-              }}
-              style={{ fontSize: "0.8rem", padding: "0.4rem 0.85rem" }}
-            >
-              Reset Filter
-            </button>
+            {offerings.length === 0 ? (
+              (onRetryLoad || onRefreshQuota) && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onRetryLoad || onRefreshQuota}
+                  style={{ fontSize: "0.8rem", padding: "0.45rem 1rem" }}
+                >
+                  Muat Ulang
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setQuotaFilter("all");
+                  setSearchQuery("");
+                }}
+                style={{ fontSize: "0.8rem", padding: "0.4rem 0.85rem" }}
+              >
+                Reset Filter
+              </button>
+            )}
           </div>
         ) : (
           filteredCourses.map((course) => {

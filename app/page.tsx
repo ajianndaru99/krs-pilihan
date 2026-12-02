@@ -4,6 +4,12 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
+import {
+  callRpcResilient,
+  computeAdaptivePollDelay,
+  formatFriendlySystemError,
+  QUEUE_POLL_BASE_MS,
+} from "@/lib/rpc-resilient";
 import { Offering, StudentInfo, ModalDialogState, ModalDetailItem, ModalActionLink, PortalPublicStatus } from "@/lib/types";
 import { findClashBetweenOfferings } from "@/lib/schedule-conflict";
 import { InteractiveModal } from "@/components/student/InteractiveModal";
@@ -14,7 +20,7 @@ import { AjukanAksesModal } from "@/components/student/AjukanAksesModal";
 import { LaporKendalaModal } from "@/components/student/LaporKendalaModal";
 import { EmailSetelahDaftarModal } from "@/components/student/EmailSetelahDaftarModal";
 
-const QUEUE_POLL_INTERVAL_MS = 10000;
+const QUOTA_HIDDEN_POLL_MS = 25000;
 
 export default function StudentPage() {
   const router = useRouter();
@@ -115,7 +121,19 @@ export default function StudentPage() {
   const hasVerifiedSessionOnMountRef = useRef(false);
   const [isServerBusy, setIsServerBusy] = useState(false);
   const [hasQueue, setHasQueue] = useState(false);
+  const [offeringsLoading, setOfferingsLoading] = useState(false);
+  const [offeringsLoadError, setOfferingsLoadError] = useState<string | null>(null);
   const hasShownQueueAlertRef = useRef(false);
+  const isCheckingNimRef = useRef(false);
+  const lastCheckNimAtRef = useRef(0);
+  const isJoiningQueueRef = useRef(false);
+  const lastJoinQueueAtRef = useRef(0);
+  const lastJoinWaitingAtRef = useRef(0);
+  const lastQueuePollAtRef = useRef(0);
+  const lastQuotaPollAtRef = useRef(0);
+  const queuePositionRef = useRef<number | null>(null);
+  const isSubmittingDaftarRef = useRef(false);
+  const portalRefreshScheduledRef = useRef(false);
 
   // State portal status & countdown untuk fase login
   const [portalStatus, setPortalStatus] = useState<PortalPublicStatus | null>(null);
@@ -128,35 +146,38 @@ export default function StudentPage() {
     portalStatusRef.current = portalStatus;
   }, [portalStatus]);
 
-  // Ambil status portal satu kali saat mount di fase login, lalu jalankan countdown lokal
-  const fetchPortalStatus = useCallback(async () => {
+  // Ambil status portal saat mount atau transisi batas waktu, dilengkapi retry+jitter
+  const fetchPortalStatus = useCallback(async (force = false) => {
     const now = Date.now();
-    // Throttle: jangan sync ulang jika baru dilakukan < 60 detik yang lalu
-    if (now - lastPortalSyncTimeRef.current < 60000 && lastPortalSyncTimeRef.current > 0) return;
+    if (!force && now - lastPortalSyncTimeRef.current < 60000 && lastPortalSyncTimeRef.current > 0) return;
 
     try {
-      const { data } = await supabase.rpc("portal_status_publik");
-      const res = data as PortalPublicStatus | null;
-      if (!res || !res.ok) return;
+      const { data, error } = await callRpcResilient<PortalPublicStatus>(
+        "portal_status_publik",
+        undefined,
+        { maxRetries: 2, baseDelayMs: 600, timeoutMs: 8000 }
+      );
+      if (error || !data || !data.ok) return;
 
-      const serverNow = Date.parse(res.server_now);
+      const serverNow = Date.parse(data.server_now);
       portalServerOffsetMsRef.current = serverNow - Date.now();
       lastPortalSyncTimeRef.current = Date.now();
+      portalRefreshScheduledRef.current = false;
 
-      setPortalStatus(res);
+      setPortalStatus(data);
 
       // Hitung sisa detik awal berdasarkan fase
-      if (res.portal_phase === "upcoming" && res.scheduled_open_at) {
-        const diff = Math.max(0, Math.floor((Date.parse(res.scheduled_open_at) - serverNow) / 1000));
+      if (data.portal_phase === "upcoming" && data.scheduled_open_at) {
+        const diff = Math.max(0, Math.floor((Date.parse(data.scheduled_open_at) - serverNow) / 1000));
         setPortalCountdownSeconds(diff);
-      } else if (res.portal_phase === "open" && res.scheduled_close_at) {
-        const diff = Math.max(0, Math.floor((Date.parse(res.scheduled_close_at) - serverNow) / 1000));
+      } else if (data.portal_phase === "open" && data.scheduled_close_at) {
+        const diff = Math.max(0, Math.floor((Date.parse(data.scheduled_close_at) - serverNow) / 1000));
         setPortalCountdownSeconds(diff);
       } else {
         setPortalCountdownSeconds(null);
       }
     } catch {
-      // Abaikan jika RPC belum aktif (sebelum patch 46 dijalankan)
+      // Abaikan jika RPC belum aktif
     }
   }, []);
 
@@ -165,6 +186,14 @@ export default function StudentPage() {
     if (phase !== "login") return;
 
     void fetchPortalStatus();
+
+    const scheduleJitteredPortalRefresh = () => {
+      if (portalRefreshScheduledRef.current) return;
+      portalRefreshScheduledRef.current = true;
+      setTimeout(() => {
+        void fetchPortalStatus(true);
+      }, 500 + Math.floor(Math.random() * 2000));
+    };
 
     const syncCountdownFromClock = () => {
       const currentStatus = portalStatusRef.current;
@@ -176,12 +205,14 @@ export default function StudentPage() {
         setPortalCountdownSeconds(diff);
         if (diff <= 0) {
           setPortalStatus((p) => (p ? { ...p, portal_open: true, portal_phase: "open" } : p));
+          scheduleJitteredPortalRefresh();
         }
       } else if (currentStatus.portal_phase === "open" && currentStatus.scheduled_close_at) {
         const diff = Math.max(0, Math.floor((Date.parse(currentStatus.scheduled_close_at) - estimatedServerNow) / 1000));
         setPortalCountdownSeconds(diff);
         if (diff <= 0) {
           setPortalStatus((p) => (p ? { ...p, portal_open: false, portal_phase: "closed" } : p));
+          scheduleJitteredPortalRefresh();
         }
       }
     };
@@ -192,7 +223,7 @@ export default function StudentPage() {
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         syncCountdownFromClock();
-        void fetchPortalStatus();
+        void fetchPortalStatus(!portalStatusRef.current);
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
@@ -233,10 +264,13 @@ export default function StudentPage() {
       if (curNim && curToken && phase !== "login" && !hasVerifiedSessionOnMountRef.current) {
         hasVerifiedSessionOnMountRef.current = true;
         let isMounted = true;
-        supabase.rpc("cek_nim", { p_nim: curNim.trim() }).then(({ data }) => {
-          if (!isMounted) return;
-          const res = (data as { sudah_daftar?: boolean; sudah_terdaftar?: boolean } | null) || null;
-          if (res?.sudah_daftar || res?.sudah_terdaftar) {
+        void callRpcResilient<{ sudah_daftar?: boolean; sudah_terdaftar?: boolean }>(
+          "cek_nim",
+          { p_nim: curNim.trim() },
+          { maxRetries: 1, baseDelayMs: 500, timeoutMs: 8000 }
+        ).then(({ data }) => {
+          if (!isMounted || !data) return;
+          if (data.sudah_daftar || data.sudah_terdaftar) {
             sessionStorage.removeItem("nim");
             sessionStorage.removeItem("token");
             sessionStorage.removeItem("krs_selected_ids");
@@ -289,26 +323,19 @@ export default function StudentPage() {
     []
   );
 
-  // Fetch Offerings (didefinisikan sebelum checkQueueStatus)
+  // Fetch Offerings (didefinisikan sebelum checkQueueStatus) dengan retry + pemulihan layar kosong
   const fetchOfferings = useCallback(
     async (curNim: string, curToken: string, isSilent = false) => {
       if (isExitingRef.current) return;
-      if (!isSilent) setLoading(true);
-      else setIsRefreshingQuota(true);
+      if (!isSilent) {
+        setLoading(true);
+        setOfferingsLoading(true);
+        setOfferingsLoadError(null);
+      } else {
+        setIsRefreshingQuota(true);
+      }
 
       try {
-        const { data, error } = await supabase.rpc("list_offerings", {
-          p_nim: curNim,
-          p_token: curToken,
-        });
-
-        if (isExitingRef.current) return;
-
-        if (error) {
-          if (!isSilent) showPopup("danger", "Gagal Memuat Pilihan", error.message);
-          return;
-        }
-
         interface ListOfferingsResponse {
           ok?: boolean;
           error?: string;
@@ -317,16 +344,40 @@ export default function StudentPage() {
           sisa_detik?: number;
         }
 
-        const res = (data as ListOfferingsResponse) || {};
+        const { data, error } = await callRpcResilient<ListOfferingsResponse>(
+          "list_offerings",
+          { p_nim: curNim, p_token: curToken },
+          { maxRetries: 2, baseDelayMs: 650, timeoutMs: 12000 }
+        );
+
+        if (isExitingRef.current) return;
+
+        if (error) {
+          const friendly = formatFriendlySystemError(
+            error,
+            "Gagal memuat daftar mata kuliah karena koneksi padat."
+          );
+          setOfferingsLoadError(friendly);
+          if (isSilent) {
+            setNetworkWarning("Pembaruan kuota tertunda akibat kepadatan jaringan. Sistem terus mencoba otomatis...");
+          }
+          return;
+        }
+
+        const res = data || {};
         if (res.ok === false) {
+          const msg = res.error || "Gagal memuat mata kuliah.";
+          setOfferingsLoadError(msg);
           if (!isSilent) {
-            showPopup("danger", "Akses Pilihan Ditolak", res.error || "Gagal memuat mata kuliah.");
+            showPopup("danger", "Akses Pilihan Ditolak", msg);
           }
           return;
         }
 
         const loadedOfferings = res.pilihan || [];
         setOfferings(loadedOfferings);
+        setOfferingsLoadError(null);
+        setNetworkWarning(null);
 
         if (loadedOfferings.length > 0) {
           const validIdSet = new Set(loadedOfferings.map((o) => o.id));
@@ -354,52 +405,34 @@ export default function StudentPage() {
           setHasQueue(false);
         }
       } catch (err: unknown) {
-        if (!isSilent) {
-          const msg = err instanceof Error ? err.message : "Terjadi kesalahan jaringan.";
-          showPopup("danger", "Kesalahan Jaringan", msg);
+        const friendly = formatFriendlySystemError(err, "Terjadi kesalahan jaringan saat memuat mata kuliah.");
+        setOfferingsLoadError(friendly);
+        if (isSilent) {
+          setNetworkWarning("Pembaruan kuota tertunda akibat kepadatan jaringan. Sistem terus mencoba otomatis...");
         }
       } finally {
-        if (!isSilent) setLoading(false);
-        else setIsRefreshingQuota(false);
+        if (!isSilent) {
+          setLoading(false);
+          setOfferingsLoading(false);
+        } else {
+          setIsRefreshingQuota(false);
+        }
       }
     },
     [showPopup]
   );
 
-  // Polling status antrian dengan proteksi in-flight, adaptive delay, dan jitter
+  // Polling status antrian dengan proteksi in-flight, exponential backoff saat error, dan jitter
   const checkQueueStatus = useCallback(
     async (curNim: string, curToken: string): Promise<boolean> => {
       if (isExitingRef.current) return false;
       if (typeof window !== "undefined" && !sessionStorage.getItem("token")) return false;
-      if (isPollingInFlightRef.current) return false;
+      if (isPollingInFlightRef.current) return true;
 
       isPollingInFlightRef.current = true;
       const startTime = Date.now();
 
       try {
-        const { data, error } = await supabase.rpc("queue_status", {
-          p_nim: curNim,
-          p_token: curToken,
-        });
-
-        const elapsed = Date.now() - startTime;
-        // Jika server membutuhkan waktu > 1.8 detik untuk merespons, tandai bahwa traffic sedang padat
-        const busy = elapsed > 1800;
-        isServerBusyRef.current = busy;
-        setIsServerBusy(busy);
-
-        if (isExitingRef.current) return false;
-        if (error) {
-          pollFailCountRef.current += 1;
-          if (pollFailCountRef.current >= 3) {
-            setNetworkWarning("Koneksi ke server padat. Sistem tetap mengamankan giliran Anda...");
-          }
-          return false;
-        }
-
-        pollFailCountRef.current = 0;
-        setNetworkWarning(null);
-
         interface QueueStatusResponse {
           ok?: boolean;
           state?: string;
@@ -412,20 +445,49 @@ export default function StudentPage() {
           error?: string;
         }
 
-        const res = (data as QueueStatusResponse) || {};
+        const { data, error } = await callRpcResilient<QueueStatusResponse>(
+          "queue_status",
+          { p_nim: curNim, p_token: curToken },
+          { maxRetries: 1, baseDelayMs: 800, timeoutMs: 10000 }
+        );
+
+        const elapsed = Date.now() - startTime;
+        const busy = elapsed > 1800;
+        isServerBusyRef.current = busy;
+        setIsServerBusy(busy);
+
+        if (isExitingRef.current) return false;
+        if (error) {
+          pollFailCountRef.current += 1;
+          if (pollFailCountRef.current >= 2) {
+            setNetworkWarning("Koneksi ke server padat. Posisi antrian Anda tetap terjaga, mencoba kembali otomatis...");
+          }
+          // Jangan hentikan loop polling saat error sementara; biarkan adaptive backoff mencoba lagi
+          return true;
+        }
+
+        pollFailCountRef.current = 0;
+        setNetworkWarning(null);
+
+        const res = data || {};
         if (res.ok === false) {
-          // Token tidak lagi valid (misal reset admin), kembalikan ke login
           sessionStorage.removeItem("nim");
           sessionStorage.removeItem("token");
           sessionStorage.removeItem("krs_selected_ids");
           setPhase("login");
           setNim("");
           setToken("");
+          showPopup(
+            "warning",
+            "Sesi Antrian Tidak Berlaku",
+            res.error || "Sesi antrian tidak ditemukan atau telah direset. Silakan periksa NIM untuk masuk kembali."
+          );
           return false;
         }
 
         setQueueState(res.state || "");
         setQueueNumber(res.nomor ?? null);
+        queuePositionRef.current = res.posisi ?? null;
         setQueuePosition(res.posisi ?? null);
         setEstMinutes(res.estimasi_menit ?? null);
         setCanRequeue(res.bisa_antri_lagi !== false);
@@ -454,7 +516,7 @@ export default function StudentPage() {
           } else {
             setHasQueue(false);
           }
-          fetchOfferings(curNim, curToken);
+          void fetchOfferings(curNim, curToken);
           return false; // Berhenti polling antrian ruang tunggu
         } else if (res.state === "done") {
           if (typeof window !== "undefined") {
@@ -469,9 +531,9 @@ export default function StudentPage() {
         return true; // Lanjutkan polling
       } catch (err: unknown) {
         pollFailCountRef.current += 1;
-        if (pollFailCountRef.current >= 3) {
-          const msg = err instanceof Error ? err.message : "Gangguan jaringan";
-          setNetworkWarning(`Koneksi terganggu (${msg}). Sistem tetap mencoba menghubungkan kembali...`);
+        if (pollFailCountRef.current >= 2) {
+          const friendly = formatFriendlySystemError(err, "Gangguan jaringan");
+          setNetworkWarning(`${friendly} Sistem otomatis menjaga posisi antrian Anda.`);
         }
         return true;
       } finally {
@@ -481,68 +543,103 @@ export default function StudentPage() {
     [fetchOfferings, router, showPopup]
   );
 
-  // Setup chained polling saat fase queue (Anti-overlap + Jitter + Adaptive delay)
+  // Setup chained polling saat fase queue (adaptif jarak antrian + jeda tab latar + jitter)
   useEffect(() => {
     if (phase === "queue" && nim && token) {
       isExitingRef.current = false;
       let isMounted = true;
       let timerId: NodeJS.Timeout | null = null;
 
+      const computeNextPollDelay = () => {
+        const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+        return computeAdaptivePollDelay({
+          position: queuePositionRef.current,
+          failCount: pollFailCountRef.current,
+          isServerBusy: isServerBusyRef.current,
+          isHidden,
+        });
+      };
+
+      const runPollCycle = async () => {
+        if (!isMounted) return;
+        lastQueuePollAtRef.current = Date.now();
+        const shouldContinue = await checkQueueStatus(nim, token);
+        if (shouldContinue && isMounted) {
+          scheduleNextPoll(computeNextPollDelay());
+        }
+      };
+
       const scheduleNextPoll = (delayMs: number) => {
         if (!isMounted) return;
-        timerId = setTimeout(async () => {
-          if (!isMounted) return;
-          const shouldContinue = await checkQueueStatus(nim, token);
-          if (shouldContinue && isMounted) {
-            // Adaptive delay: jika server sibuk, beri jeda lebih lama (14-16s)
-            // Tambahkan jitter acak 0-2500ms agar 300 mahasiswa tidak menembak di detik yang sama
-            const jitter = Math.floor(Math.random() * 2500);
-            const baseDelay = isServerBusyRef.current ? 14000 : QUEUE_POLL_INTERVAL_MS;
-            scheduleNextPoll(baseDelay + jitter);
-          }
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(() => {
+          void runPollCycle();
         }, delayMs);
       };
 
-      // Jalankan polling pertama secara asinkron lewat timer terpisah
-      timerId = setTimeout(() => {
-        if (!isMounted) return;
-        void checkQueueStatus(nim, token).then((shouldContinue) => {
-          if (shouldContinue && isMounted) {
-            const jitter = Math.floor(Math.random() * 2000);
-            scheduleNextPoll(QUEUE_POLL_INTERVAL_MS + jitter);
-          }
-        });
-      }, 0);
+      // Jika barusan mendapat data posisi dari join_queue (< 3 detik), langsung tunggu interval adaptif agar tidak menggandakan burst awal
+      const justJoinedWaiting = Date.now() - lastJoinWaitingAtRef.current < 3000;
+      const initialDelay = justJoinedWaiting ? computeNextPollDelay() : 0;
+      scheduleNextPoll(initialDelay);
+
+      const handleVisibility = () => {
+        if (
+          document.visibilityState === "visible" &&
+          isMounted &&
+          !isPollingInFlightRef.current &&
+          Date.now() - lastQueuePollAtRef.current >= 4000
+        ) {
+          scheduleNextPoll(300 + Math.floor(Math.random() * 900));
+        }
+      };
+      document.addEventListener("visibilitychange", handleVisibility);
 
       return () => {
         isMounted = false;
         if (timerId) clearTimeout(timerId);
+        document.removeEventListener("visibilitychange", handleVisibility);
       };
     }
   }, [phase, nim, token, checkQueueStatus]);
 
-  // Polling kuota otomatis saat fase select dengan chained timeout & anti-overlap
+  // Polling kuota otomatis saat fase select dengan chained timeout, hemat tab latar & anti-overlap
   useEffect(() => {
     if (phase === "select" && nim && token) {
       let isMounted = true;
       let timerId: NodeJS.Timeout | null = null;
 
-      const scheduleQuotaPoll = () => {
+      const scheduleQuotaPoll = (overrideDelayMs?: number) => {
         if (!isMounted) return;
-        // Jitter 10s + 0-3s
-        const delay = 10000 + Math.floor(Math.random() * 3000);
+        if (timerId) clearTimeout(timerId);
+        const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+        const base = isHidden ? QUOTA_HIDDEN_POLL_MS : QUEUE_POLL_BASE_MS;
+        const delay = typeof overrideDelayMs === "number" ? overrideDelayMs : base + Math.floor(Math.random() * 3000);
         timerId = setTimeout(async () => {
           if (!isMounted) return;
+          lastQuotaPollAtRef.current = Date.now();
           await fetchOfferings(nim, token, true);
           if (isMounted) scheduleQuotaPoll();
         }, delay);
       };
 
+      lastQuotaPollAtRef.current = Date.now();
       scheduleQuotaPoll();
+
+      const handleVisibility = () => {
+        if (
+          document.visibilityState === "visible" &&
+          isMounted &&
+          Date.now() - lastQuotaPollAtRef.current >= 5000
+        ) {
+          scheduleQuotaPoll(300 + Math.floor(Math.random() * 900));
+        }
+      };
+      document.addEventListener("visibilitychange", handleVisibility);
 
       return () => {
         isMounted = false;
         if (timerId) clearTimeout(timerId);
+        document.removeEventListener("visibilitychange", handleVisibility);
       };
     }
   }, [phase, nim, token, fetchOfferings]);
@@ -569,9 +666,13 @@ export default function StudentPage() {
   useEffect(() => {
     if (showAjukanModal && kelasList.length === 0) {
       let isMounted = true;
-      supabase.rpc("daftar_kelas").then(({ data }) => {
+      void callRpcResilient<string[]>("daftar_kelas", undefined, {
+        maxRetries: 2,
+        baseDelayMs: 500,
+        timeoutMs: 8000,
+      }).then(({ data }) => {
         if (isMounted && Array.isArray(data)) {
-          setKelasList(data as string[]);
+          setKelasList(data);
           if (typeof window !== "undefined") {
             sessionStorage.setItem("krs_cached_daftar_kelas", JSON.stringify(data));
           }
@@ -601,21 +702,18 @@ export default function StudentPage() {
     };
   }, []);
 
-  // Handler: Verifikasi NIM
+  // Handler: Verifikasi NIM (dilengkapi debounce & retry jaringan)
   const handleCheckNim = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nim.trim()) return;
+    const cleanNim = nim.trim();
+    if (!cleanNim) return;
+    const now = Date.now();
+    if (isCheckingNimRef.current || now - lastCheckNimAtRef.current < 500) return;
+
+    isCheckingNimRef.current = true;
+    lastCheckNimAtRef.current = now;
     setLoading(true);
     try {
-      const { data, error } = await supabase.rpc("cek_nim", { p_nim: nim.trim() });
-      if (error) {
-        showPopup("danger", "Pengecekan Gagal", error.message, undefined, undefined, {
-          text: "Mengalami kendala? Laporkan ke Admin di Sini",
-          action: () => setShowLaporModal(true),
-          icon: "💬",
-        });
-        return;
-      }
       interface CekNimResponse {
         ok: boolean;
         error?: string;
@@ -631,7 +729,29 @@ export default function StudentPage() {
         alasan_kendala?: string;
         tipe_pesan?: string;
       }
-      const res = (data as CekNimResponse) || { ok: false };
+
+      const { data, error } = await callRpcResilient<CekNimResponse>(
+        "cek_nim",
+        { p_nim: cleanNim },
+        { maxRetries: 2, baseDelayMs: 550, timeoutMs: 10000 }
+      );
+      if (error) {
+        showPopup(
+          "danger",
+          "Pengecekan Gagal",
+          formatFriendlySystemError(error, "Gagal memeriksa NIM karena server sibuk."),
+          undefined,
+          undefined,
+          {
+            text: "Mengalami kendala? Laporkan ke Admin di Sini",
+            action: () => setShowLaporModal(true),
+            icon: "💬",
+          }
+        );
+        return;
+      }
+
+      const res = data || { ok: false };
 
       // Jika NIM belum terdaftar dan memiliki riwayat pengajuan akses (pending / rejected)
       if (!res.ok && res.status_pengajuan) {
@@ -678,11 +798,11 @@ export default function StudentPage() {
       const isRegistered = res.sudah_daftar || res.sudah_terdaftar;
       if (isRegistered) {
         if (typeof window !== "undefined") {
-          sessionStorage.setItem("nim", nim.trim());
-          localStorage.setItem("krs_saved_nim", nim.trim());
+          sessionStorage.setItem("nim", cleanNim);
+          localStorage.setItem("krs_saved_nim", cleanNim);
         }
         setRegisteredData({
-          nim: nim.trim(),
+          nim: cleanNim,
           nama: res.nama || res.nama_samar || "",
           kelas: res.kelas || "",
           token: res.token,
@@ -703,36 +823,31 @@ export default function StudentPage() {
         status_kendala: res.status_kendala,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
+      const msg = formatFriendlySystemError(err, "Terjadi kesalahan saat memeriksa NIM.");
       showPopup("danger", "Kesalahan", msg, undefined, undefined, {
         text: "Laporkan Kendala Sistem ke Admin",
         action: () => setShowLaporModal(true),
         icon: "💬",
       });
     } finally {
+      isCheckingNimRef.current = false;
       setLoading(false);
     }
   };
 
-  // Handler: Masuk Antrian (Cukup dengan NIM, PIN bersifat opsional)
+  // Handler: Masuk Antrian (dilengkapi debounce & retry idempoten untuk ratusan klik serempak)
   const handleJoinQueue = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nim.trim()) return;
+    const cleanNim = nim.trim();
+    if (!cleanNim) return;
+    const now = Date.now();
+    if (isJoiningQueueRef.current || now - lastJoinQueueAtRef.current < 600) return;
+
+    isJoiningQueueRef.current = true;
+    lastJoinQueueAtRef.current = now;
     isExitingRef.current = false;
     setLoading(true);
     try {
-      const { data, error } = await supabase.rpc("join_queue", {
-        p_nim: nim.trim(),
-        p_pin: pin.trim() || null,
-      });
-      if (error) {
-        showPopup("danger", "Gagal Masuk Antrian", error.message, undefined, undefined, {
-          text: "Mengalami Kendala? Laporkan ke Admin di Sini",
-          action: () => setShowLaporModal(true),
-          icon: "💬",
-        });
-        return;
-      }
       interface JoinQueueResponse {
         ok: boolean;
         error?: string;
@@ -743,7 +858,32 @@ export default function StudentPage() {
         estimasi_menit?: number;
         sisa_detik?: number;
       }
-      const res = (data as JoinQueueResponse) || { ok: false };
+
+      const { data, error } = await callRpcResilient<JoinQueueResponse>(
+        "join_queue",
+        {
+          p_nim: cleanNim,
+          p_pin: pin.trim() || null,
+        },
+        { maxRetries: 2, baseDelayMs: 700, timeoutMs: 12000 }
+      );
+      if (error) {
+        showPopup(
+          "danger",
+          "Gagal Masuk Antrian",
+          formatFriendlySystemError(error, "Gagal terhubung ke antrian server."),
+          undefined,
+          undefined,
+          {
+            text: "Mengalami Kendala? Laporkan ke Admin di Sini",
+            action: () => setShowLaporModal(true),
+            icon: "💬",
+          }
+        );
+        return;
+      }
+
+      const res = data || { ok: false };
       if (!res.ok) {
         showPopup(
           "warning",
@@ -761,7 +901,7 @@ export default function StudentPage() {
       }
       const curToken = res.token || "";
       setToken(curToken);
-      sessionStorage.setItem("nim", nim.trim());
+      sessionStorage.setItem("nim", cleanNim);
       sessionStorage.setItem("token", curToken);
 
       if (res.state === "active") {
@@ -770,8 +910,10 @@ export default function StudentPage() {
           setRemainingSeconds(res.sisa_detik);
           sessionEndTimeRef.current = Date.now() + res.sisa_detik * 1000;
         }
-        fetchOfferings(nim.trim(), curToken);
+        void fetchOfferings(cleanNim, curToken);
       } else {
+        lastJoinWaitingAtRef.current = Date.now();
+        queuePositionRef.current = res.posisi ?? null;
         setPhase("queue");
         setQueueState(res.state || "waiting");
         setQueueNumber(res.nomor ?? null);
@@ -779,9 +921,10 @@ export default function StudentPage() {
         setEstMinutes(res.estimasi_menit ?? null);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan koneksi.";
+      const msg = formatFriendlySystemError(err, "Terjadi kesalahan koneksi ke antrian.");
       showPopup("danger", "Kesalahan Antrian", msg);
     } finally {
+      isJoiningQueueRef.current = false;
       setLoading(false);
     }
   };
@@ -886,40 +1029,63 @@ export default function StudentPage() {
       "Pastikan mata kuliah pilihan Anda sudah sesuai (minimal 1, maksimal 4). Pilihan tidak dapat diubah kembali setelah disimpan.",
       details,
       async () => {
+        if (isSubmittingDaftarRef.current) return;
+        isSubmittingDaftarRef.current = true;
         setIsSubmitting(true);
+
+        const verifySavedOnServer = async (): Promise<boolean> => {
+          try {
+            const { data: checkData } = await callRpcResilient<{
+              ok?: boolean;
+              pendaftaran?: { pilihan?: unknown[] };
+            }>(
+              "hasil_saya",
+              { p_nim: nim.trim(), p_token: null },
+              { maxRetries: 1, baseDelayMs: 600, timeoutMs: 8000 }
+            );
+            const hasPilihan = Boolean(
+              checkData?.ok && checkData?.pendaftaran?.pilihan && checkData.pendaftaran.pilihan.length > 0
+            );
+            if (hasPilihan) {
+              if (typeof window !== "undefined") {
+                sessionStorage.removeItem("token");
+                sessionStorage.removeItem("krs_selected_ids");
+                localStorage.setItem("krs_saved_nim", nim.trim());
+              }
+              setShowEmailModal(true);
+              return true;
+            }
+          } catch {
+            // Abaikan dan lanjut ke pelaporan error utama
+          }
+          return false;
+        };
+
         try {
-          const { data, error } = await supabase.rpc("daftar", {
-            p_nim: nim.trim(),
-            p_token: token.trim(),
-            p_offering_ids: selectedIds,
-          });
+          const { data, error } = await callRpcResilient<{ ok?: boolean; error?: string }>(
+            "daftar",
+            {
+              p_nim: nim.trim(),
+              p_token: token.trim(),
+              p_offering_ids: selectedIds,
+            },
+            { isSafeToRetry: false, timeoutMs: 15000 }
+          );
 
           if (error) {
-            // Verifikasi apakah transaksi sebenarnya sudah berhasil tersimpan di server
-            try {
-              const { data: checkData } = await supabase.rpc("hasil_saya", {
-                p_nim: nim.trim(),
-              });
-              const checkRes = checkData as { ok?: boolean; pendaftaran?: { pilihan?: unknown[] } } | null;
-              const hasPilihan = Boolean(checkRes?.ok && checkRes?.pendaftaran?.pilihan && checkRes.pendaftaran.pilihan.length > 0);
-              if (hasPilihan) {
-                if (typeof window !== "undefined") {
-                  sessionStorage.removeItem("token");
-                  sessionStorage.removeItem("krs_selected_ids");
-                  localStorage.setItem("krs_saved_nim", nim.trim());
-                }
-                setShowEmailModal(true);
-                return;
-              }
-            } catch {
-              // Abaikan dan tampilkan pesan error asli
-            }
-
-            showPopup("danger", "Gagal Mendaftar", error.message);
+            if (await verifySavedOnServer()) return;
+            showPopup(
+              "danger",
+              "Gagal Mendaftar",
+              formatFriendlySystemError(
+                error,
+                "Koneksi terputus saat menyimpan pilihan. Pilihan Anda masih tersimpan di layar, silakan coba tekan Simpan kembali."
+              )
+            );
             return;
           }
 
-          const res = (data as { ok?: boolean; error?: string }) || {};
+          const res = data || {};
           if (res.ok) {
             if (typeof window !== "undefined") {
               sessionStorage.removeItem("token");
@@ -929,53 +1095,21 @@ export default function StudentPage() {
             // Data resmi tersimpan di database -> baru munculkan Pop Up Email
             setShowEmailModal(true);
           } else {
-            // Jika ditolak karena sudah pernah terdaftar, cek apakah bukti pendaftaran benar-benar ada
             if (res.error && res.error.toLowerCase().includes("sudah pernah")) {
-              try {
-                const { data: checkData } = await supabase.rpc("hasil_saya", {
-                  p_nim: nim.trim(),
-                });
-                const checkRes = checkData as { ok?: boolean; pendaftaran?: { pilihan?: unknown[] } } | null;
-                const hasPilihan = Boolean(checkRes?.ok && checkRes?.pendaftaran?.pilihan && checkRes.pendaftaran.pilihan.length > 0);
-                if (hasPilihan) {
-                  if (typeof window !== "undefined") {
-                    sessionStorage.removeItem("token");
-                    sessionStorage.removeItem("krs_selected_ids");
-                    localStorage.setItem("krs_saved_nim", nim.trim());
-                  }
-                  setShowEmailModal(true);
-                  return;
-                }
-              } catch {
-                // Lanjut ke popup error
-              }
+              if (await verifySavedOnServer()) return;
             }
             showPopup("danger", "Pendaftaran Ditolak", res.error || "Gagal menyimpan pendaftaran.");
           }
         } catch (err: unknown) {
-          // Galat jaringan saat submit: verifikasi status akhir pendaftaran di server
-          try {
-            const { data: checkData } = await supabase.rpc("hasil_saya", {
-              p_nim: nim.trim(),
-            });
-            const checkRes = checkData as { ok?: boolean; pendaftaran?: { pilihan?: unknown[] } } | null;
-            const hasPilihan = Boolean(checkRes?.ok && checkRes?.pendaftaran?.pilihan && checkRes.pendaftaran.pilihan.length > 0);
-            if (hasPilihan) {
-              if (typeof window !== "undefined") {
-                sessionStorage.removeItem("token");
-                sessionStorage.removeItem("krs_selected_ids");
-                localStorage.setItem("krs_saved_nim", nim.trim());
-              }
-              setShowEmailModal(true);
-              return;
-            }
-          } catch {
-            // Fallback ke notifikasi retry aman
-          }
-
-          const msg = err instanceof Error ? err.message : "Kesalahan koneksi.";
-          showPopup("danger", "Kesalahan Jaringan", `${msg}. Pilihan Anda tetap aman tersimpan, silakan periksa koneksi dan coba tekan Simpan kembali.`);
+          if (await verifySavedOnServer()) return;
+          const msg = formatFriendlySystemError(err, "Kesalahan koneksi.");
+          showPopup(
+            "danger",
+            "Kesalahan Jaringan",
+            `${msg} Pilihan Anda tetap aman tersimpan, silakan coba tekan Simpan Pilihan kembali.`
+          );
         } finally {
+          isSubmittingDaftarRef.current = false;
           setIsSubmitting(false);
         }
       }
@@ -1231,7 +1365,10 @@ export default function StudentPage() {
           hasQueue={hasQueue}
           isSubmitting={isSubmitting}
           isRefreshingQuota={isRefreshingQuota}
+          isLoadingOfferings={offeringsLoading}
+          loadError={offeringsLoadError}
           onRefreshQuota={() => fetchOfferings(nim, token, true)}
+          onRetryLoad={() => fetchOfferings(nim, token, false)}
           onToggleOffering={handleToggleOffering}
           onSubmitSelection={handleSubmitSelection}
           onLogout={handleRequestExit}

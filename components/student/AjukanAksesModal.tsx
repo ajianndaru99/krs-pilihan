@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState, useRef } from "react";
+import { callRpcResilient, formatFriendlySystemError } from "@/lib/rpc-resilient";
 
 interface AjukanAksesModalProps {
   isOpen: boolean;
@@ -27,6 +27,7 @@ export function AjukanAksesModal({
   const [kontak, setKontak] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   if (!isOpen) return null;
 
@@ -34,6 +35,7 @@ export function AjukanAksesModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setLocalError(null);
     if (!activeNim.trim() || !nama.trim() || !alasan.trim() || !kontak.trim()) {
       const msg = "Mohon lengkapi NIM, Nama Lengkap, Alasan pengajuan, dan Nomor WhatsApp aktif.";
@@ -43,40 +45,49 @@ export function AjukanAksesModal({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const fullCatatan = `${alasan.trim()} (Kontak: ${kontak.trim()})`;
 
       // Coba panggil versi 4 parameter terlebih dahulu (sesuai schema yang aktif di database Supabase)
-      let { data, error } = await supabase.rpc("ajukan_akses", {
-        p_nim: activeNim.trim(),
-        p_nama: nama.trim(),
-        p_kelas: kelas.trim(),
-        p_catatan: fullCatatan,
-      });
-
-      // Jika error not found / signature mismatch, coba fallback ke versi 5 parameter
-      if (error && (error.code === "PGRST202" || error.message.includes("function"))) {
-        const fallbackRes = await supabase.rpc("ajukan_akses", {
+      let { data, error } = await callRpcResilient<{ ok?: boolean; error?: string; message?: string }>(
+        "ajukan_akses",
+        {
           p_nim: activeNim.trim(),
           p_nama: nama.trim(),
           p_kelas: kelas.trim(),
-          p_alasan: alasan.trim(),
-          p_kontak: kontak.trim(),
-        });
+          p_catatan: fullCatatan,
+        },
+        { isSafeToRetry: false, timeoutMs: 12000 }
+      );
+
+      // Jika error signature mismatch, coba fallback ke versi 5 parameter
+      if (error && (error.code === "PGRST202" || error.message.includes("function"))) {
+        const fallbackRes = await callRpcResilient<{ ok?: boolean; error?: string; message?: string }>(
+          "ajukan_akses",
+          {
+            p_nim: activeNim.trim(),
+            p_nama: nama.trim(),
+            p_kelas: kelas.trim(),
+            p_alasan: alasan.trim(),
+            p_kontak: kontak.trim(),
+          },
+          { isSafeToRetry: false, timeoutMs: 12000 }
+        );
         data = fallbackRes.data;
         error = fallbackRes.error;
       }
 
       if (error) {
-        const errMsg = error.message || "Gagal mengirim pengajuan akses.";
+        const errMsg = formatFriendlySystemError(error, "Gagal mengirim pengajuan akses.");
         setLocalError(errMsg);
         onClose();
         onError(errMsg);
         return;
       }
 
-      const res = data as { ok?: boolean; error?: string; message?: string } | null;
+      const res = data;
       if (res?.ok) {
         setNim("");
         setNama("");
@@ -93,11 +104,12 @@ export function AjukanAksesModal({
         onError(errMsg);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan koneksi.";
+      const msg = formatFriendlySystemError(err, "Terjadi kesalahan koneksi.");
       setLocalError(msg);
       onClose();
       onError(msg);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

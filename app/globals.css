@@ -573,7 +573,8 @@ body {
 }
 
 /* Custom Modal Dialogs */
-.modal-overlay {
+.modal-overlay,
+.modal-backdrop {
   position: fixed;
   inset: 0;
   background-color: rgba(15, 23, 42, 0.55);
@@ -585,7 +586,8 @@ body {
   padding: 1rem;
 }
 
-.modal-dialog {
+.modal-dialog,
+.modal-content {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
@@ -594,6 +596,10 @@ body {
   max-width: 520px;
   overflow: hidden;
   animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-content {
+  padding: 1.5rem;
 }
 
 @keyframes modalFadeIn {
@@ -653,7 +659,7 @@ body {
     color: black !important;
     font-size: 11pt;
   }
-  .no-print, .btn, header, nav, .modal-overlay {
+  .no-print, .btn, header, nav, .modal-overlay, .modal-backdrop {
     display: none !important;
   }
   .container {
