@@ -100,7 +100,12 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
       const q = searchQuery.toLowerCase().trim();
       const matchName = item.nama.toLowerCase().includes(q);
       const matchKelas = item.kelas?.toLowerCase().includes(q);
-      return matchName || matchKelas;
+      const matchSchedule = item.jadwal?.some(
+        (j) =>
+          j.hari.toLowerCase().includes(q) ||
+          (j.ruang || "").toLowerCase().includes(q)
+      );
+      return matchName || matchKelas || Boolean(matchSchedule);
     }
 
     return true;
@@ -183,7 +188,7 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
             <input
               type="text"
-              placeholder="Cari mata kuliah atau kelas (mis. BBN, Kakao)..."
+              placeholder="Cari mata kuliah, kelas, hari, atau ruang..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{

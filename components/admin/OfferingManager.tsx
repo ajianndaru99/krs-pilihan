@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Offering, OfferingSchedule } from "@/lib/types";
+import { DeleteAllOfferingsModal } from "./DeleteAllOfferingsModal";
 
 // Helper: memotong detik :00 pada jam pertemuan (misal 08:00:00 -> 08:00)
 function formatJam(jam: string): string {
@@ -24,6 +25,7 @@ interface OfferingManagerProps {
     kuota: number
   ) => Promise<void>;
   onDeleteOffering: (id: number) => Promise<void>;
+  onDeleteAllOfferings?: () => Promise<void>;
   onAddSchedule: (
     offeringId: number,
     hari: string,
@@ -39,6 +41,7 @@ export function OfferingManager({
   onUpdateKuota,
   onUpsertOffering,
   onDeleteOffering,
+  onDeleteAllOfferings,
   onAddSchedule,
   onDeleteSchedule,
 }: OfferingManagerProps) {
@@ -87,6 +90,7 @@ export function OfferingManager({
   // Delete Offering Modal State
   const [offeringToDelete, setOfferingToDelete] = useState<Offering | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
 
   // Schedule Modal
   const [activeOfferingForSchedule, setActiveOfferingForSchedule] = useState<Offering | null>(null);
@@ -308,25 +312,48 @@ export function OfferingManager({
             </select>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenAdd}
-            style={{
-              height: 40,
-              minHeight: 40,
-              padding: "0 1.25rem",
-              fontWeight: 700,
-              fontSize: "0.875rem",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              boxSizing: "border-box",
-              whiteSpace: "nowrap",
-            }}
-          >
-            + Tambah Pilihan Baru
-          </button>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+            {onDeleteAllOfferings && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowDeleteAllModal(true)}
+                disabled={offerings.length === 0}
+                style={{
+                  height: 40,
+                  minHeight: 40,
+                  padding: "0 1rem",
+                  fontWeight: 700,
+                  fontSize: "0.85rem",
+                  color: "var(--danger)",
+                  borderColor: "#fecaca",
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Hapus Semua Matkul ({offerings.length})
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleOpenAdd}
+              style={{
+                height: 40,
+                minHeight: 40,
+                padding: "0 1.25rem",
+                fontWeight: 700,
+                fontSize: "0.875rem",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                boxSizing: "border-box",
+                whiteSpace: "nowrap",
+              }}
+            >
+              + Tambah Pilihan Baru
+            </button>
+          </div>
         </div>
       </div>
 
@@ -773,6 +800,15 @@ export function OfferingManager({
             </form>
           </div>
         </div>
+      )}
+
+      {onDeleteAllOfferings && (
+        <DeleteAllOfferingsModal
+          isOpen={showDeleteAllModal}
+          offerings={offerings}
+          onClose={() => setShowDeleteAllModal(false)}
+          onConfirmDeleteAll={onDeleteAllOfferings}
+        />
       )}
     </div>
   );

@@ -2,110 +2,17 @@
 
 import { useState } from "react";
 import * as XLSX from "xlsx";
-import { normalizeHari, parseJamRange } from "@/lib/excel-parser";
+import {
+  ClassScheduleImportPayload,
+  OfferingImportPayload,
+  parseScheduleSource,
+} from "@/lib/schedule-import";
 
 interface MasterScheduleImportProps {
-  onImportOfferings: (offerings: unknown[]) => Promise<{ inserted: number; updated: number }>;
-  onImportClassSchedules: (jadwal: unknown[]) => Promise<{ inserted: number }>;
+  onImportOfferings: (offerings: OfferingImportPayload[]) => Promise<{ inserted: number; updated: number }>;
+  onImportClassSchedules: (jadwal: ClassScheduleImportPayload[]) => Promise<{ inserted: number }>;
   onSuccess: (msg: string) => void;
   onError: (err: string) => void;
-}
-
-interface OfferingPayload {
-  nama: string;
-  kelas: string;
-  topik: string;
-  jenis: "matkul" | "proyek";
-  kuota: number;
-  jadwal: Array<{
-    hari: string;
-    jam_mulai: string;
-    jam_selesai: string;
-    ruang: string;
-  }>;
-}
-
-interface ClassSchedulePayload {
-  kelas: string;
-  nama_matkul: string;
-  hari: string;
-  jam_mulai: string;
-  jam_selesai: string;
-  ruang: string;
-}
-
-const KNOWN_HEADER_KEYS = new Set([
-  "hari",
-  "jam",
-  "waktu",
-  "matkul",
-  "namamatkul",
-  "matakuliah",
-  "kelas",
-  "rombel",
-  "kuota",
-  "kouta",
-  "kapasitas",
-  "jenis",
-  "tipe",
-  "ruang",
-  "ruangan",
-]);
-
-function normalizeHeaderKey(raw: unknown): string {
-  return String(raw ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-/**
- * Ekstrak baris data sebagai objek key-value meski baris atas berisi judul/kolom kosong.
- */
-function parseSheetWithSmartHeader(sheet: XLSX.WorkSheet): Record<string, unknown>[] {
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" });
-  if (matrix.length === 0) return [];
-
-  let headerRowIdx = -1;
-  const maxScan = Math.min(matrix.length, 25);
-
-  for (let i = 0; i < maxScan; i++) {
-    const cells = Array.isArray(matrix[i]) ? matrix[i] : [];
-    const normalizedCells = cells.map(normalizeHeaderKey).filter(Boolean);
-    const hasMatkul = normalizedCells.some(
-      (k) => k === "matkul" || k === "namamatkul" || k === "matakuliah"
-    );
-    const matchedKnown = normalizedCells.filter((k) => KNOWN_HEADER_KEYS.has(k)).length;
-    if (hasMatkul && matchedKnown >= 2) {
-      headerRowIdx = i;
-      break;
-    }
-  }
-
-  if (headerRowIdx === -1) {
-    return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-  }
-
-  const headerCells = (matrix[headerRowIdx] || []).map((cell) => String(cell ?? "").trim());
-  const rows: Record<string, unknown>[] = [];
-
-  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
-    const rowCells = matrix[r];
-    if (!Array.isArray(rowCells)) continue;
-    const obj: Record<string, unknown> = {};
-    let hasValue = false;
-
-    for (let c = 0; c < headerCells.length; c++) {
-      const headerName = headerCells[c];
-      if (!headerName) continue;
-      const val = rowCells[c] ?? "";
-      if (String(val).trim() !== "") hasValue = true;
-      obj[headerName] = val;
-    }
-
-    if (hasValue) rows.push(obj);
-  }
-
-  return rows;
 }
 
 export function MasterScheduleImport({
@@ -115,50 +22,64 @@ export function MasterScheduleImport({
   onError,
 }: MasterScheduleImportProps) {
   const [loading, setLoading] = useState(false);
+  const [showCsvPaste, setShowCsvPaste] = useState(false);
+  const [csvText, setCsvText] = useState("");
 
   const handleDownloadTemplate = () => {
     const sampleData = [
       {
+        HARI: "KAMIS",
+        MATKUL: "Sistem produksi tanaman cengkeh dan obat-obatan",
+        KELAS: "CENGKEH A",
+        KOUTA: "25 MAHASISWA",
+        WAKTU: "10.40-12.00",
+        RUANG: "D403",
+      },
+      {
+        HARI: "JUMAT",
         MATKUL: "Sistem produksi tanaman penghasil bahan bakar nabati",
         KELAS: "BBN A",
-        KUOTA: 25,
-        HARI: "",
-        JAM: "",
-        RUANG: "",
-        JENIS: "matkul",
-      },
-      {
-        MATKUL: "Sistem produksi tanaman penghasil bahan bakar nabati",
-        KELAS: "BBN B",
-        KUOTA: 25,
-        HARI: "Senin",
-        JAM: "08.00-09.40",
-        RUANG: "R. Kuliah 1",
-        JENIS: "matkul",
-      },
-      {
-        MATKUL: "Dasar Agronomi",
-        KELAS: "SPKS G",
-        KUOTA: "",
-        HARI: "Selasa",
-        JAM: "09.00-10.40",
-        RUANG: "R. Kuliah 201",
-        JENIS: "",
-      },
-      {
-        MATKUL: "Proyek Mandiri Inovasi Agroteknologi",
-        KELAS: "Semua",
-        KUOTA: 150,
-        HARI: "Rabu",
-        JAM: "13.00-14.40",
-        RUANG: "Laboratorium Terpadu",
-        JENIS: "proyek",
+        KOUTA: "25 MAHASISWA",
+        WAKTU: "13.00-14.20",
+        RUANG: "D404",
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Master Jadwal");
-    XLSX.writeFile(wb, "template_master_jadwal_keseluruhan.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Matkul Pilihan");
+    XLSX.writeFile(wb, "template_matkul_pilihan.xlsx");
+  };
+
+  const submitPayloads = async (
+    offerings: OfferingImportPayload[],
+    classSchedules: ClassScheduleImportPayload[]
+  ) => {
+    if (offerings.length === 0 && classSchedules.length === 0) {
+      onError(
+        "Tidak ada baris valid yang terdeteksi. Pastikan ada kolom MATKUL, KELAS, dan KUOTA/KOUTA."
+      );
+      return false;
+    }
+
+    let resOfferings = { inserted: 0, updated: 0 };
+    if (offerings.length > 0) {
+      resOfferings = await onImportOfferings(offerings);
+    }
+
+    let resClasses = { inserted: 0 };
+    if (classSchedules.length > 0) {
+      resClasses = await onImportClassSchedules(classSchedules);
+    }
+
+    const parts = [
+      `${resOfferings.inserted} matkul pilihan baru ditambahkan`,
+      `${resOfferings.updated} diperbarui`,
+    ];
+    if (resClasses.inserted > 0) {
+      parts.push(`${resClasses.inserted} slot jadwal kelas tetap dipetakan`);
+    }
+    onSuccess(`Impor Berhasil: ${parts.join(", ")}.`);
+    return true;
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -168,112 +89,8 @@ export function MasterScheduleImport({
     setLoading(true);
     try {
       const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: "array" });
-      const sheetName = wb.SheetNames[0];
-      const sheet = wb.Sheets[sheetName];
-      const rawRows = parseSheetWithSmartHeader(sheet);
-
-      if (rawRows.length === 0) {
-        onError("Berkas master jadwal kosong atau baris header (MATKUL, KELAS, KUOTA) tidak ditemukan.");
-        return;
-      }
-
-      const offeringMap = new Map<string, OfferingPayload>();
-      const classScheduleList: ClassSchedulePayload[] = [];
-
-      for (const row of rawRows) {
-        let rawHari = "";
-        let rawJam = "";
-        let rawMatkul = "";
-        let rawKelas = "";
-        let rawRuang = "";
-        let rawKuota: number | undefined = undefined;
-        let rawJenis: "matkul" | "proyek" = "matkul";
-
-        for (const [k, v] of Object.entries(row)) {
-          const keyLower = normalizeHeaderKey(k);
-          const valStr = String(v ?? "").trim();
-
-          if (keyLower === "hari") rawHari = valStr;
-          else if (keyLower === "jam" || keyLower === "waktu") rawJam = valStr;
-          else if (keyLower === "matkul" || keyLower === "namamatkul" || keyLower === "matakuliah") {
-            rawMatkul = valStr;
-          } else if (keyLower === "kelas" || keyLower === "rombel") rawKelas = valStr;
-          else if (keyLower === "ruang" || keyLower === "ruangan") rawRuang = valStr;
-          else if (keyLower === "kuota" || keyLower === "kouta" || keyLower === "kapasitas") {
-            const digitsOnly = valStr.replace(/[^0-9]/g, "");
-            const num = digitsOnly ? parseInt(digitsOnly, 10) : NaN;
-            if (!isNaN(num) && num > 0) rawKuota = num;
-          } else if (keyLower === "jenis" || keyLower === "tipe") {
-            if (valStr.toLowerCase().includes("proyek")) rawJenis = "proyek";
-          }
-        }
-
-        if (!rawMatkul) continue;
-
-        const parsedTime = parseJamRange(rawJam);
-        const hasValidTime = Boolean(rawHari && parsedTime.jamMulai);
-        const hariNormalized = normalizeHari(rawHari);
-        const jamMulai = parsedTime.jamMulai || "08:00:00";
-        const jamSelesai = parsedTime.jamSelesai || "09:40:00";
-
-        const isPilihan =
-          rawKuota !== undefined ||
-          rawKelas.toLowerCase().includes("pilihan") ||
-          rawJenis === "proyek" ||
-          !hasValidTime;
-
-        if (isPilihan) {
-          const cleanKelas = rawKelas || (rawJenis === "proyek" ? "Semua" : "A");
-          const key = `${rawMatkul.toLowerCase()}__${cleanKelas.toLowerCase()}`;
-          if (!offeringMap.has(key)) {
-            offeringMap.set(key, {
-              nama: rawMatkul,
-              kelas: cleanKelas,
-              topik: "",
-              jenis: rawJenis,
-              kuota: rawKuota || (rawJenis === "proyek" ? 150 : 30),
-              jadwal: [],
-            });
-          }
-          if (hasValidTime) {
-            offeringMap.get(key)!.jadwal.push({
-              hari: hariNormalized,
-              jam_mulai: jamMulai,
-              jam_selesai: jamSelesai,
-              ruang: rawRuang,
-            });
-          }
-        } else if (rawKelas && !rawKelas.toLowerCase().includes("pilihan")) {
-          classScheduleList.push({
-            kelas: rawKelas,
-            nama_matkul: rawMatkul,
-            hari: hariNormalized,
-            jam_mulai: jamMulai,
-            jam_selesai: jamSelesai,
-            ruang: rawRuang,
-          });
-        }
-      }
-
-      if (offeringMap.size === 0 && classScheduleList.length === 0) {
-        onError("Tidak ada baris valid yang terdeteksi. Pastikan ada kolom MATKUL, KELAS, dan KUOTA/KOUTA.");
-        return;
-      }
-
-      let resOfferings = { inserted: 0, updated: 0 };
-      if (offeringMap.size > 0) {
-        resOfferings = await onImportOfferings(Array.from(offeringMap.values()));
-      }
-
-      let resClasses = { inserted: 0 };
-      if (classScheduleList.length > 0) {
-        resClasses = await onImportClassSchedules(classScheduleList);
-      }
-
-      onSuccess(
-        `Impor Berhasil: ${resOfferings.inserted} matkul pilihan baru ditambahkan, ${resOfferings.updated} diperbarui, dan ${resClasses.inserted} slot jadwal kelas tetap dipetakan.`
-      );
+      const { offerings, classSchedules } = parseScheduleSource({ type: "buffer", data: buffer });
+      await submitPayloads(offerings, classSchedules);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gagal memproses berkas master jadwal.";
       onError(msg);
@@ -283,20 +100,51 @@ export function MasterScheduleImport({
     }
   };
 
+  const handleCsvPasteImport = async () => {
+    if (!csvText.trim()) return;
+    setLoading(true);
+    try {
+      const { offerings, classSchedules } = parseScheduleSource({ type: "csv", text: csvText });
+      const ok = await submitPayloads(offerings, classSchedules);
+      if (ok) {
+        setCsvText("");
+        setShowCsvPaste(false);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memproses teks CSV.";
+      onError(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="card" style={{ padding: "1.75rem", marginBottom: "1.5rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          flexWrap: "wrap",
+          gap: "1rem",
+        }}
+      >
         <div>
           <h3 style={{ fontSize: "1.15rem", fontWeight: 700, margin: 0 }}>
             Impor Master Jadwal &amp; Mata Kuliah Pilihan
           </h3>
           <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: "0.25rem" }}>
-            Unggah berkas Excel atau CSV berisi daftar mata kuliah pilihan (MATKUL, KELAS, KUOTA/KOUTA) maupun
-            jadwal kelas tetap. Baris judul dan kolom kosong di atas otomatis dilewati.
+            Unggah Excel/CSV berisi daftar mata kuliah pilihan (HARI, MATKUL, KELAS, KUOTA/KOUTA, WAKTU/JAM, RUANG).
+            Penamaan kelas di sini hanya untuk kelas mata kuliah pilihan dan tidak mengubah data kelas mahasiswa.
           </p>
         </div>
 
-        <button type="button" className="btn btn-secondary" onClick={handleDownloadTemplate} style={{ fontSize: "0.85rem" }}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={handleDownloadTemplate}
+          style={{ fontSize: "0.85rem" }}
+        >
           Unduh Template (.xlsx)
         </button>
       </div>
@@ -319,17 +167,52 @@ export function MasterScheduleImport({
           style={{ display: "none" }}
           disabled={loading}
         />
-        <label
-          htmlFor="masterScheduleInput"
-          className="btn btn-primary"
-          style={{ cursor: loading ? "not-allowed" : "pointer", display: "inline-block" }}
-        >
-          {loading ? "Memproses Berkas..." : "Pilih Berkas Excel / CSV"}
-        </label>
-        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "0.75rem" }}>
-          Mendukung format <strong>.xlsx, .xls, .csv</strong> dengan kolom: <strong>MATKUL, KELAS, KUOTA / KOUTA</strong> (opsional: HARI, JAM, RUANG, JENIS).
+        <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+          <label
+            htmlFor="masterScheduleInput"
+            className="btn btn-primary"
+            style={{ cursor: loading ? "not-allowed" : "pointer", display: "inline-block" }}
+          >
+            {loading ? "Memproses Berkas..." : "Pilih Berkas Excel / CSV"}
+          </label>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setShowCsvPaste((prev) => !prev)}
+            disabled={loading}
+          >
+            {showCsvPaste ? "Tutup Panel Tempel CSV" : "Atau Tempel Data CSV"}
+          </button>
+        </div>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "0.75rem", marginBottom: 0 }}>
+          Mendukung format <strong>.xlsx, .xls, .csv</strong> dengan kolom:{" "}
+          <strong>HARI, MATKUL, KELAS, KUOTA/KOUTA, WAKTU/JAM, RUANG</strong>.
         </p>
       </div>
+
+      {showCsvPaste && (
+        <div style={{ marginTop: "1rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+          <textarea
+            className="form-control"
+            rows={7}
+            placeholder={"Tempel isi CSV termasuk header:\nHARI,MATKUL,KELAS,KOUTA,WAKTU,RUANG\nKAMIS,Sistem produksi...,CENGKEH A,25 MAHASISWA,10.40-12.00,D403"}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            disabled={loading}
+            style={{ fontFamily: "var(--font-mono)", fontSize: "0.8rem" }}
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleCsvPasteImport}
+              disabled={loading || !csvText.trim()}
+            >
+              {loading ? "Mengimpor..." : "Impor Data CSV"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

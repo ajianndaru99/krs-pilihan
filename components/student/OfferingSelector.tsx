@@ -103,7 +103,9 @@ export function OfferingSelector({
 
     // Urutkan kelas di dalam tiap matkul (Kelas A, B, C...)
     map.forEach((group) => {
-      group.classes.sort((a, b) => (a.kelas || "A").localeCompare(b.kelas || "A"));
+      group.classes.sort((a, b) =>
+        (a.kelas || "A").localeCompare(b.kelas || "A", "id", { numeric: true })
+      );
     });
 
     return Array.from(map.values());
@@ -691,7 +693,7 @@ export function OfferingSelector({
                 </div>
 
                 {/* Kolom 3: Kelas Selector (Interaktif) */}
-                <div style={{ flexShrink: 0, textAlign: "right", maxWidth: 118 }}>
+                <div style={{ flexShrink: 0, textAlign: "right", maxWidth: 142 }}>
                   {isSelected ? (
                     <span
                       style={{

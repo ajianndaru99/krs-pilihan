@@ -49,6 +49,17 @@ interface SupabaseUserSession {
   email?: string;
 }
 
+function getRpcFailure(
+  error: { message: string } | null,
+  data: unknown,
+  fallbackMessage: string
+): string | null {
+  if (error) return error.message;
+  const res = data as { ok?: boolean; error?: string } | null;
+  if (res?.ok === false) return res.error || fallbackMessage;
+  return null;
+}
+
 export default function AdminPage() {
   const [sessionUser, setSessionUser] = useState<SupabaseUserSession | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -438,12 +449,13 @@ export default function AdminPage() {
 
   // Handler Kuota
   const handleUpdateKuota = async (offeringId: number, newKuota: number) => {
-    const { error } = await supabase.rpc("admin_update_kuota", {
+    const { data, error } = await supabase.rpc("admin_update_kuota", {
       p_offering_id: offeringId,
       p_kuota: newKuota,
     });
-    if (error) {
-      showAdminPopup("danger", "Gagal Mengubah Kuota", error.message);
+    const errMsg = getRpcFailure(error, data, "Gagal memperbarui kuota mata kuliah.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Mengubah Kuota", errMsg);
       return;
     }
     loadAdminData();
@@ -458,15 +470,16 @@ export default function AdminPage() {
     jenis: "matkul" | "proyek",
     kuota: number
   ) => {
-    const { error } = await supabase.rpc("admin_upsert_offering", {
+    const { data, error } = await supabase.rpc("admin_upsert_offering", {
       p_id: id,
       p_nama: nama,
       p_topik: topik,
       p_jenis: jenis,
       p_kuota: kuota,
     });
-    if (error) {
-      showAdminPopup("danger", "Gagal Menyimpan", error.message);
+    const errMsg = getRpcFailure(error, data, "Gagal menyimpan mata kuliah pilihan.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Menyimpan", errMsg);
       return;
     }
     loadAdminData();
@@ -475,13 +488,50 @@ export default function AdminPage() {
 
   // Handler Delete Offering
   const handleDeleteOffering = async (id: number) => {
-    const { error } = await supabase.rpc("admin_delete_offering", { p_id: id });
-    if (error) {
-      showAdminPopup("danger", "Gagal Menghapus", error.message);
+    const { data, error } = await supabase.rpc("admin_delete_offering", { p_id: id });
+    const errMsg = getRpcFailure(error, data, "Gagal menghapus mata kuliah pilihan.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Menghapus", errMsg);
       return;
     }
     loadAdminData();
     showAdminPopup("success", "Berhasil", "Mata kuliah pilihan berhasil dihapus.");
+  };
+
+  // Handler Delete All Offerings (diproses bertahap via admin_delete_offering)
+  const handleDeleteAllOfferings = async () => {
+    const snapshot = [...offerings];
+    let deleted = 0;
+    let skipped = 0;
+    let firstError = "";
+
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < snapshot.length; i += CHUNK_SIZE) {
+      const chunk = snapshot.slice(i, i + CHUNK_SIZE);
+      const results = await Promise.all(
+        chunk.map((item) => supabase.rpc("admin_delete_offering", { p_id: item.id }))
+      );
+      for (const r of results) {
+        const errMsg = getRpcFailure(r.error, r.data, "Tidak dapat menghapus pilihan.");
+        if (errMsg) {
+          skipped++;
+          if (!firstError) firstError = errMsg;
+        } else {
+          deleted++;
+        }
+      }
+    }
+
+    await loadAdminData(true);
+    if (skipped > 0) {
+      showAdminPopup(
+        deleted > 0 ? "warning" : "danger",
+        "Penghapusan Sebagian",
+        `${deleted} mata kuliah dihapus, ${skipped} dilewati (${firstError}).`
+      );
+      return;
+    }
+    showAdminPopup("success", "Berhasil", `Seluruh ${deleted} mata kuliah pilihan beserta jadwalnya berhasil dihapus.`);
   };
 
   // Handler Add Schedule
@@ -492,15 +542,16 @@ export default function AdminPage() {
     jamSelesai: string,
     ruang: string
   ) => {
-    const { error } = await supabase.rpc("admin_tambah_jadwal", {
+    const { data, error } = await supabase.rpc("admin_tambah_jadwal", {
       p_offering_id: offeringId,
       p_hari: hari,
       p_jam_mulai: jamMulai,
       p_jam_selesai: jamSelesai,
       p_ruang: ruang,
     });
-    if (error) {
-      showAdminPopup("danger", "Gagal Menambah Jadwal", error.message);
+    const errMsg = getRpcFailure(error, data, "Gagal menambahkan jadwal pertemuan.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Menambah Jadwal", errMsg);
       return;
     }
     loadAdminData();
@@ -509,9 +560,10 @@ export default function AdminPage() {
 
   // Handler Delete Schedule
   const handleDeleteSchedule = async (scheduleId: number) => {
-    const { error } = await supabase.rpc("admin_hapus_jadwal", { p_schedule_id: scheduleId });
-    if (error) {
-      showAdminPopup("danger", "Gagal Menghapus Jadwal", error.message);
+    const { data, error } = await supabase.rpc("admin_hapus_jadwal", { p_schedule_id: scheduleId });
+    const errMsg = getRpcFailure(error, data, "Gagal menghapus jadwal pertemuan.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Menghapus Jadwal", errMsg);
       return;
     }
     loadAdminData();
@@ -1212,6 +1264,7 @@ export default function AdminPage() {
               onUpdateKuota={handleUpdateKuota}
               onUpsertOffering={handleUpsertOffering}
               onDeleteOffering={handleDeleteOffering}
+              onDeleteAllOfferings={handleDeleteAllOfferings}
               onAddSchedule={handleAddSchedule}
               onDeleteSchedule={handleDeleteSchedule}
             />

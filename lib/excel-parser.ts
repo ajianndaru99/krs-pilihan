@@ -27,34 +27,46 @@ export function parseJamRange(
   rawJamMulai?: unknown,
   rawJamSelesai?: unknown
 ): { jamMulai?: string; jamSelesai?: string } {
-  const formatTime = (t: string): string => {
-    const clean = t.trim().replace(".", ":");
+  const formatTime = (t: string): string | undefined => {
+    const clean = t
+      .trim()
+      .replace(/\s*(wib|wita|wit)$/i, "")
+      .replace(/\./g, ":");
     if (/^\d{1,2}:\d{2}$/.test(clean)) {
       const [h, m] = clean.split(":");
-      return `${h.padStart(2, "0")}:${m}:00`;
+      const hh = Number(h);
+      const mm = Number(m);
+      if (hh <= 23 && mm <= 59) {
+        return `${h.padStart(2, "0")}:${m}:00`;
+      }
+      return undefined;
     }
     if (/^\d{1,2}:\d{2}:\d{2}$/.test(clean)) {
       const [h, m, s] = clean.split(":");
-      return `${h.padStart(2, "0")}:${m}:${s}`;
+      const hh = Number(h);
+      const mm = Number(m);
+      const ss = Number(s);
+      if (hh <= 23 && mm <= 59 && ss <= 59) {
+        return `${h.padStart(2, "0")}:${m}:${s}`;
+      }
+      return undefined;
     }
-    return clean;
+    return undefined;
   };
 
   if (rawJamMulai && rawJamSelesai) {
-    return {
-      jamMulai: formatTime(String(rawJamMulai)),
-      jamSelesai: formatTime(String(rawJamSelesai)),
-    };
+    const jamMulai = formatTime(String(rawJamMulai));
+    const jamSelesai = formatTime(String(rawJamSelesai));
+    return jamMulai && jamSelesai ? { jamMulai, jamSelesai } : {};
   }
 
   if (rawJam) {
     const str = String(rawJam).trim();
     const parts = str.split(/[-–—]/);
     if (parts.length === 2) {
-      return {
-        jamMulai: formatTime(parts[0]),
-        jamSelesai: formatTime(parts[1]),
-      };
+      const jamMulai = formatTime(parts[0]);
+      const jamSelesai = formatTime(parts[1]);
+      return jamMulai && jamSelesai ? { jamMulai, jamSelesai } : {};
     }
   }
 
