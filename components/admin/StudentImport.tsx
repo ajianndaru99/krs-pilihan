@@ -12,6 +12,7 @@ interface StudentImportProps {
   onImportStudents: (students: StudentImportRow[]) => Promise<{ inserted: number; updated: number }>;
   onUpdateStudent?: (nim: string, nama: string, kelas: string) => Promise<void>;
   onDeleteStudent?: (nim: string) => Promise<void>;
+  onBulkDeleteStudents?: (nims: string[]) => Promise<{ deleted: number }>;
   onBatalDaftar?: (nim: string, nama: string) => Promise<void>;
   onSuccess: (msg: string) => void;
   onError: (err: string) => void;
@@ -23,6 +24,7 @@ export function StudentImport({
   onImportStudents,
   onUpdateStudent,
   onDeleteStudent,
+  onBulkDeleteStudents,
   onBatalDaftar,
   onSuccess,
   onError,
@@ -31,6 +33,8 @@ export function StudentImport({
   // Mode aktif: "list" (Daftar Mahasiswa), "manual" (1 Mahasiswa), atau "excel" (Impor Massal)
   const [activeMode, setActiveMode] = useState<"list" | "manual" | "excel">("list");
   const [studentToDelete, setStudentToDelete] = useState<MasterStudentItem | null>(null);
+  const [studentsToBulkDelete, setStudentsToBulkDelete] = useState<MasterStudentItem[] | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // State Form Manual (1 Mahasiswa)
   const [manualNim, setManualNim] = useState("");
@@ -302,7 +306,11 @@ export function StudentImport({
             }
           }}
           onRequestDelete={(stud) => setStudentToDelete(stud)}
+          onRequestBulkDelete={
+            onBulkDeleteStudents ? (selected) => setStudentsToBulkDelete(selected) : undefined
+          }
           onBatalDaftar={onBatalDaftar}
+          bulkDeleting={bulkDeleting}
         />
       )}
 
@@ -585,6 +593,50 @@ export function StudentImport({
             },
           }}
           onClose={() => setStudentToDelete(null)}
+        />
+      )}
+
+      {/* Modal Dialog Konfirmasi Hapus Banyak Mahasiswa */}
+      {studentsToBulkDelete && studentsToBulkDelete.length > 0 && (
+        <AdminModal
+          modal={{
+            isOpen: true,
+            type: "danger",
+            title: `Hapus ${studentsToBulkDelete.length} Data Mahasiswa`,
+            message: (() => {
+              const registeredSelected = studentsToBulkDelete.filter((s) => s.has_registered).length;
+              return registeredSelected > 0
+                ? `Anda akan menghapus permanen ${studentsToBulkDelete.length} mahasiswa (${registeredSelected} di antaranya sudah memilih KRS). Seluruh pendaftaran KRS dan antrian terkait akan otomatis dibatalkan agar kuota kembali utuh.`
+                : `Anda akan menghapus permanen ${studentsToBulkDelete.length} data mahasiswa terpilih dari sistem.`;
+            })(),
+            details: [
+              ...studentsToBulkDelete.slice(0, 5).map((s) => ({
+                label: s.nim,
+                value: `${s.nama} (${s.kelas || "-"})`,
+              })),
+              ...(studentsToBulkDelete.length > 5
+                ? [{ label: "Lainnya", value: `+${studentsToBulkDelete.length - 5} mahasiswa lagi` }]
+                : []),
+            ],
+            confirmText: `Ya, Hapus ${studentsToBulkDelete.length} Mahasiswa`,
+            cancelText: "Batal",
+            onConfirm: async () => {
+              if (!onBulkDeleteStudents || !studentsToBulkDelete) return;
+              const targetNims = studentsToBulkDelete.map((s) => s.nim);
+              setBulkDeleting(true);
+              try {
+                const res = await onBulkDeleteStudents(targetNims);
+                onSuccess(`${res.deleted} data mahasiswa berhasil dihapus.`);
+              } catch (err: unknown) {
+                const msg = err instanceof Error ? err.message : "Gagal menghapus banyak data mahasiswa.";
+                onError(msg);
+              } finally {
+                setBulkDeleting(false);
+                setStudentsToBulkDelete(null);
+              }
+            },
+          }}
+          onClose={() => setStudentsToBulkDelete(null)}
         />
       )}
     </div>

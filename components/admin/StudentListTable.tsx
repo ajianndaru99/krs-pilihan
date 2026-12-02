@@ -10,7 +10,9 @@ interface StudentListTableProps {
   onUpdateStudent: (nim: string, nama: string, kelas: string) => Promise<void>;
   onDeleteStudent?: (nim: string) => Promise<void>;
   onRequestDelete?: (student: MasterStudentItem) => void;
+  onRequestBulkDelete?: (students: MasterStudentItem[]) => void;
   onBatalDaftar?: (nim: string, nama: string) => Promise<void>;
+  bulkDeleting?: boolean;
 }
 
 type SortField = "nim" | "nama" | "kelas" | "status";
@@ -21,7 +23,9 @@ export function StudentListTable({
   kelasList,
   onUpdateStudent,
   onRequestDelete,
+  onRequestBulkDelete,
   onBatalDaftar,
+  bulkDeleting = false,
 }: StudentListTableProps) {
   const [search, setSearch] = useState("");
   const [filterKelas, setFilterKelas] = useState("all");
@@ -29,6 +33,7 @@ export function StudentListTable({
   const [sortField, setSortField] = useState<SortField>("nama");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const [selectedStudentForEdit, setSelectedStudentForEdit] = useState<MasterStudentItem | null>(null);
+  const [selectedNims, setSelectedNims] = useState<string[]>([]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -73,6 +78,32 @@ export function StudentListTable({
 
   const registeredCount = students.filter((s) => s.has_registered).length;
   const notRegisteredCount = students.length - registeredCount;
+
+  // Jaga agar hanya NIM yang masih ada di daftar mahasiswa yang dihitung terpilih
+  const studentMap = new Map(students.map((s) => [s.nim, s]));
+  const validSelectedNims = selectedNims.filter((nim) => studentMap.has(nim));
+  const selectedStudents = validSelectedNims
+    .map((nim) => studentMap.get(nim))
+    .filter((s): s is MasterStudentItem => Boolean(s));
+
+  const visibleNims = sortedStudents.map((s) => s.nim);
+  const isAllVisibleSelected =
+    visibleNims.length > 0 && visibleNims.every((nim) => validSelectedNims.includes(nim));
+
+  const toggleSelectOne = (nim: string) => {
+    setSelectedNims((prev) =>
+      prev.includes(nim) ? prev.filter((item) => item !== nim) : [...prev, nim]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (isAllVisibleSelected) {
+      const visibleSet = new Set(visibleNims);
+      setSelectedNims((prev) => prev.filter((nim) => !visibleSet.has(nim)));
+    } else {
+      setSelectedNims((prev) => Array.from(new Set([...prev, ...visibleNims])));
+    }
+  };
 
   return (
     <div>
@@ -126,11 +157,66 @@ export function StudentListTable({
         </div>
       </div>
 
+      {/* Bilah Aksi Hapus Massal */}
+      {onRequestBulkDelete && validSelectedNims.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+            padding: "0.75rem 1rem",
+            marginBottom: "1rem",
+            borderRadius: "var(--radius-md)",
+            backgroundColor: "#fef2f2",
+            border: "1px solid #fecaca",
+          }}
+        >
+          <div style={{ fontSize: "0.85rem", color: "#991b1b" }}>
+            <strong>{validSelectedNims.length}</strong> mahasiswa dipilih untuk tindakan massal
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={bulkDeleting}
+              onClick={() => setSelectedNims([])}
+              style={{ fontSize: "0.8rem" }}
+            >
+              Batalkan Pilihan
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={bulkDeleting}
+              onClick={() => onRequestBulkDelete(selectedStudents)}
+              style={{ fontSize: "0.8rem", fontWeight: 700 }}
+            >
+              {bulkDeleting ? "Menghapus..." : `Hapus Terpilih (${validSelectedNims.length})`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Table */}
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem", textAlign: "left" }}>
           <thead>
             <tr style={{ backgroundColor: "var(--bg-subtle)", borderBottom: "2px solid var(--border-color)" }}>
+              {onRequestBulkDelete && (
+                <th style={{ padding: "11px 10px", width: 42, textAlign: "center" }}>
+                  <input
+                    type="checkbox"
+                    checked={isAllVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    disabled={visibleNims.length === 0 || bulkDeleting}
+                    aria-label="Pilih semua mahasiswa yang tampil"
+                    title="Pilih semua mahasiswa yang tampil pada filter saat ini"
+                    style={{ width: 16, height: 16, accentColor: "var(--danger)", cursor: "pointer" }}
+                  />
+                </th>
+              )}
               <th style={{ padding: "11px 12px", width: 50, textAlign: "center", fontSize: "0.78rem", fontWeight: 800, color: "var(--text-main)", whiteSpace: "nowrap" }}>No</th>
               <th
                 onClick={() => handleSort("nim")}
@@ -185,8 +271,28 @@ export function StudentListTable({
           </thead>
           <tbody>
             {sortedStudents.length > 0 ? (
-              sortedStudents.map((item, idx) => (
-                <tr key={item.nim} style={{ borderBottom: "1px solid var(--border-color)" }}>
+              sortedStudents.map((item, idx) => {
+                const isSelected = validSelectedNims.includes(item.nim);
+                return (
+                <tr
+                  key={item.nim}
+                  style={{
+                    borderBottom: "1px solid var(--border-color)",
+                    backgroundColor: isSelected ? "#fff5f5" : undefined,
+                  }}
+                >
+                  {onRequestBulkDelete && (
+                    <td style={{ padding: "10px 10px", textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        disabled={bulkDeleting}
+                        onChange={() => toggleSelectOne(item.nim)}
+                        aria-label={`Pilih ${item.nama} (${item.nim})`}
+                        style={{ width: 16, height: 16, accentColor: "var(--danger)", cursor: "pointer" }}
+                      />
+                    </td>
+                  )}
                   <td style={{ padding: "10px 12px", textAlign: "center", color: "var(--text-muted)", fontSize: "0.8rem", fontWeight: 600 }}>
                     {idx + 1}
                   </td>
@@ -321,11 +427,12 @@ export function StudentListTable({
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
 
             ) : (
               <tr>
-                <td colSpan={6} style={{ padding: "2.5rem 1rem", textAlign: "center", color: "var(--text-muted)" }}>
+                <td colSpan={onRequestBulkDelete ? 7 : 6} style={{ padding: "2.5rem 1rem", textAlign: "center", color: "var(--text-muted)" }}>
                   <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: "0.25rem" }}>
                     Tidak ada data mahasiswa ditemukan
                   </div>

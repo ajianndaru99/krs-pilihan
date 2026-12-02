@@ -766,6 +766,53 @@ export default function AdminPage() {
     showAdminPopup("success", "Berhasil", `Mahasiswa dengan NIM ${nim} berhasil dihapus.`);
   };
 
+  // Handler Hapus Banyak Mahasiswa Sekaligus (Pakai RPC Batch Patch 50, fallback paralel aman)
+  const handleBulkDeleteStudents = async (nims: string[]): Promise<{ deleted: number }> => {
+    const cleanNims = Array.from(new Set(nims.map((n) => n.trim()).filter(Boolean)));
+    if (cleanNims.length === 0) {
+      throw new Error("Pilih minimal satu mahasiswa untuk dihapus.");
+    }
+
+    const { data, error } = await supabase.rpc("admin_delete_students_bulk", {
+      p_nims: cleanNims,
+    });
+
+    if (error) {
+      const isMissingRpc =
+        error.code === "PGRST202" ||
+        error.message.toLowerCase().includes("admin_delete_students_bulk");
+
+      if (!isMissingRpc) {
+        throw new Error(error.message);
+      }
+
+      // Fallback bila Patch 50 belum dijalankan di Supabase: hapus bertahap per 10 NIM
+      let deletedCount = 0;
+      const chunkSize = 10;
+      for (let i = 0; i < cleanNims.length; i += chunkSize) {
+        const chunk = cleanNims.slice(i, i + chunkSize);
+        const results = await Promise.all(
+          chunk.map((nim) => supabase.rpc("admin_delete_student", { p_nim: nim }))
+        );
+        for (const r of results) {
+          if (r.error) throw new Error(r.error.message);
+          deletedCount++;
+        }
+      }
+
+      await Promise.all([loadStaticData(), loadAdminData()]);
+      return { deleted: deletedCount };
+    }
+
+    const res = data as { ok?: boolean; error?: string; deleted_students?: number } | null;
+    if (res && res.ok === false) {
+      throw new Error(res.error || "Gagal menghapus banyak data mahasiswa.");
+    }
+
+    await Promise.all([loadStaticData(), loadAdminData()]);
+    return { deleted: res?.deleted_students ?? cleanNims.length };
+  };
+
   // Handler Reset Data Uji Coba
   const handleResetDataUji = async (confirmCode: string) => {
     try {
@@ -1224,6 +1271,7 @@ export default function AdminPage() {
               }}
               onUpdateStudent={handleUpdateStudent}
               onDeleteStudent={handleDeleteStudent}
+              onBulkDeleteStudents={handleBulkDeleteStudents}
               onBatalDaftar={handleBatalDaftarWithConfirm}
               onSuccess={(msg) => showAdminPopup("success", "Berhasil", msg)}
               onError={(err) => showAdminPopup("danger", "Gagal", err)}
