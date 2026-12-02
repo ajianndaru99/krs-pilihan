@@ -76,7 +76,7 @@ export function extractStudentFromRow(
 
   let foundNim: string | null = null;
   let foundNama: string | null = null;
-  let foundKelas: string | null = defaultKelas || null;
+  let foundKelas: string | null = null;
 
   // 1. Cek dulu apakah ada key eksplisit (NIM, Nama, dsb)
   for (const [k, v] of Object.entries(rowObj)) {
@@ -91,7 +91,7 @@ export function extractStudentFromRow(
         keyLower === "noinduk")
     ) {
       const digits = valStr.replace(/[^0-9]/g, "");
-      if (digits.length >= 7 && digits.length <= 15) {
+      if (digits.length >= 5 && digits.length <= 15) {
         foundNim = digits;
       }
     }
@@ -103,13 +103,14 @@ export function extractStudentFromRow(
         keyLower === "mahasiswa" ||
         keyLower === "peserta")
     ) {
-      if (valStr.length >= 3 && !/^\d+$/.test(valStr.replace(/[^0-9]/g, ""))) {
+      if (valStr.length >= 3 && /[a-zA-Z]/.test(valStr) && !/^\d+$/.test(valStr.replace(/[\s.#-]/g, ""))) {
         foundNama = valStr;
       }
     }
     if (
       !foundKelas &&
-      (keyLower === "kelas" || keyLower === "rombel" || keyLower === "grup")
+      (keyLower === "kelas" || keyLower === "rombel" || keyLower === "grup") &&
+      valStr !== ""
     ) {
       foundKelas = valStr;
     }
@@ -133,11 +134,11 @@ export function extractStudentFromRow(
         continue;
       }
 
-      // Deteksi Nama: Teks dengan huruf latin, panjang >= 3, bukan tanggal, bukan keyword header
+      // Deteksi Nama: Teks dengan huruf latin, panjang >= 3, bukan angka semata, bukan keyword header
       if (
         !foundNama &&
         strVal.length >= 3 &&
-        !/^\d+$/.test(cleanDigits) &&
+        !/^\d+$/.test(strVal.replace(/[\s.#-]/g, "")) &&
         /[a-zA-Z]/.test(strVal)
       ) {
         const lower = strVal.toLowerCase();
@@ -163,11 +164,13 @@ export function extractStudentFromRow(
     }
   }
 
+  const finalKelas = (foundKelas || defaultKelas || "").trim();
+
   if (foundNim && foundNama) {
     return {
       nim: foundNim,
       nama: foundNama,
-      kelas: foundKelas ? foundKelas.trim() : undefined,
+      kelas: finalKelas || undefined,
     };
   }
 
