@@ -1232,18 +1232,32 @@ export default function AdminPage() {
           {activeTab === "import_jadwal" && (
             <MasterScheduleImport
               onImportOfferings={async (offs) => {
-                const { data } = await supabase.rpc("admin_import_offerings", {
+                const { data, error } = await supabase.rpc("admin_import_offerings", {
                   p_offerings: offs,
                 });
-                loadAdminData();
-                return (data as { inserted: number; updated: number }) || { inserted: 0, updated: 0 };
+                if (error) {
+                  throw new Error(error.message);
+                }
+                const res = data as { ok?: boolean; error?: string; inserted?: number; updated?: number } | null;
+                if (res && res.ok === false) {
+                  throw new Error(res.error || "Gagal mengimpor mata kuliah pilihan.");
+                }
+                await loadAdminData();
+                return { inserted: res?.inserted ?? 0, updated: res?.updated ?? 0 };
               }}
               onImportClassSchedules={async (scheds) => {
-                const { data } = await supabase.rpc("admin_import_jadwal_kelas", {
+                const { data, error } = await supabase.rpc("admin_import_jadwal_kelas", {
                   p_jadwal: scheds,
                 });
-                loadAdminData();
-                return (data as { inserted: number }) || { inserted: 0 };
+                if (error) {
+                  throw new Error(error.message);
+                }
+                const res = data as { ok?: boolean; error?: string; inserted?: number } | null;
+                if (res && res.ok === false) {
+                  throw new Error(res.error || "Gagal mengimpor jadwal kelas tetap.");
+                }
+                await Promise.all([loadStaticData(), loadAdminData()]);
+                return { inserted: res?.inserted ?? 0 };
               }}
               onSuccess={(msg) => showAdminPopup("success", "Impor Berhasil", msg)}
               onError={(err) => showAdminPopup("danger", "Impor Gagal", err)}

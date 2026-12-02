@@ -47,12 +47,52 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
 
   if (!isOpen) return null;
 
+  const hasProyek = offerings.some((o) => o.jenis === "proyek");
+
+  // Ambil daftar kelas persis dari data matkul yang diimpor (mis. BBN A, CENGKEH B, TEH E)
+  const exactKelasList = Array.from(
+    new Set(
+      offerings
+        .filter((o) => o.jenis !== "proyek")
+        .map((o) => (o.kelas || "").trim())
+        .filter((k) => k !== "" && k !== "-")
+    )
+  ).sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
+
+  // Jika kelas memakai kode + huruf paralel (mis. "BBN A".."BBN E"), ekstrak kelompok kodenya untuk tab ringkas
+  const getClassGroup = (kelas: string) => {
+    const trimmed = kelas.trim();
+    const match = trimmed.match(/^(.+?)\s+[A-Z0-9]$/i);
+    return match ? match[1].trim() : trimmed;
+  };
+
+  const classTabs = (() => {
+    if (exactKelasList.length <= 10) {
+      return exactKelasList.map((k) => ({
+        id: `exact:${k}`,
+        label: k.length <= 2 ? `Kelas ${k}` : k,
+      }));
+    }
+    const groups = Array.from(new Set(exactKelasList.map(getClassGroup))).sort((a, b) =>
+      a.localeCompare(b, "id", { numeric: true })
+    );
+    return groups.map((g) => ({
+      id: `group:${g}`,
+      label: g,
+    }));
+  })();
+
   const filteredOfferings = offerings.filter((item) => {
-    // Filter kelas
+    // Filter kelas dinamis berdasarkan hasil impor
     if (selectedClass === "proyek") {
       if (item.jenis !== "proyek") return false;
-    } else if (selectedClass !== "all") {
-      if (item.kelas !== selectedClass) return false;
+    } else if (selectedClass.startsWith("exact:")) {
+      const target = selectedClass.slice("exact:".length);
+      if ((item.kelas || "").trim() !== target) return false;
+    } else if (selectedClass.startsWith("group:")) {
+      const targetGroup = selectedClass.slice("group:".length).toLowerCase();
+      const itemGroup = getClassGroup(item.kelas || "").toLowerCase();
+      if (item.jenis === "proyek" || itemGroup !== targetGroup) return false;
     }
 
     // Filter pencarian
@@ -139,23 +179,48 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
 
         {/* Filter & Search Bar */}
         <div style={{ padding: "0.75rem 1.25rem 0.5rem", borderBottom: "1px solid #f1f5f9" }}>
-          {/* Kolom Pencarian */}
-          <input
-            type="text"
-            placeholder="Cari mata kuliah..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "0.5rem 0.75rem",
-              borderRadius: "var(--radius-md, 0.5rem)",
-              border: "1px solid var(--border-color, #cbd5e1)",
-              fontSize: "0.825rem",
-              marginBottom: "0.5rem",
-            }}
-          />
+          {/* Kolom Pencarian & Dropdown Kelas Impor */}
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
+            <input
+              type="text"
+              placeholder="Cari mata kuliah atau kelas (mis. BBN, Kakao)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{
+                flex: "1 1 200px",
+                padding: "0.5rem 0.75rem",
+                borderRadius: "var(--radius-md, 0.5rem)",
+                border: "1px solid var(--border-color, #cbd5e1)",
+                fontSize: "0.825rem",
+              }}
+            />
+            {exactKelasList.length > 0 && (
+              <select
+                value={selectedClass.startsWith("exact:") ? selectedClass : "all"}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                aria-label="Filter kelas pilihan"
+                style={{
+                  flex: "0 1 180px",
+                  minWidth: 145,
+                  padding: "0.5rem 0.65rem",
+                  borderRadius: "var(--radius-md, 0.5rem)",
+                  border: "1px solid var(--border-color, #cbd5e1)",
+                  fontSize: "0.8rem",
+                  backgroundColor: "#ffffff",
+                  color: "var(--text-main)",
+                }}
+              >
+                <option value="all">Semua Kelas ({exactKelasList.length})</option>
+                {exactKelasList.map((k) => (
+                  <option key={k} value={`exact:${k}`}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
-          {/* Tab Filter Kelas - HP Friendly Scroll */}
+          {/* Tab Filter Kelas Dinamis (mengikuti kelas hasil impor) */}
           <div
             style={{
               display: "flex",
@@ -169,12 +234,8 @@ export function ScheduleOverviewModal({ isOpen, onClose }: ScheduleOverviewModal
           >
             {[
               { id: "all", label: "Semua" },
-              { id: "A", label: "Kelas A" },
-              { id: "B", label: "Kelas B" },
-              { id: "C", label: "Kelas C" },
-              { id: "D", label: "Kelas D" },
-              { id: "E", label: "Kelas E" },
-              { id: "proyek", label: "Proyek Terapan" },
+              ...classTabs,
+              ...(hasProyek ? [{ id: "proyek", label: "Proyek Terapan" }] : []),
             ].map((tab) => {
               const active = selectedClass === tab.id;
               return (

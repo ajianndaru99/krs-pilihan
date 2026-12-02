@@ -655,10 +655,11 @@ export function OfferingSelector({
                       fontSize: "0.825rem",
                       fontWeight: isSelected ? 800 : 700,
                       color: isSelected ? "#065f46" : isDisabled ? "#94a3b8" : "var(--text-main)",
-                      whiteSpace: "nowrap",
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
                       overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      lineHeight: 1.25,
+                      lineHeight: 1.28,
                     }}
                     title={course.displayName}
                   >
@@ -677,7 +678,7 @@ export function OfferingSelector({
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
-                      marginTop: "1px",
+                      marginTop: "2px",
                       fontWeight: isClassRequired ? 700 : 500,
                     }}
                   >
@@ -690,7 +691,7 @@ export function OfferingSelector({
                 </div>
 
                 {/* Kolom 3: Kelas Selector (Interaktif) */}
-                <div style={{ flexShrink: 0, textAlign: "center", width: 56 }}>
+                <div style={{ flexShrink: 0, textAlign: "right", maxWidth: 118 }}>
                   {isSelected ? (
                     <span
                       style={{
@@ -702,14 +703,23 @@ export function OfferingSelector({
                         color: course.jenis === "proyek" ? "#b45309" : "#065f46",
                         border: `1px solid ${course.jenis === "proyek" ? "#fde68a" : "#6ee7b7"}`,
                         whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        maxWidth: "100%",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: "2px",
                       }}
-                      title="Klik untuk mengganti kelas"
+                      title={`Kelas ${course.selectedOffering?.kelas || "A"} — Klik untuk mengganti`}
                     >
-                      <span>{course.jenis === "proyek" ? "Proyek" : `Kls ${course.selectedOffering?.kelas || "A"}`}</span>
-                      <span style={{ fontSize: "0.6rem" }}>▾</span>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {course.jenis === "proyek"
+                          ? "Proyek"
+                          : (course.selectedOffering?.kelas || "A").length <= 2
+                          ? `Kls ${course.selectedOffering?.kelas || "A"}`
+                          : course.selectedOffering?.kelas}
+                      </span>
+                      <span style={{ fontSize: "0.6rem", flexShrink: 0 }}>▾</span>
                     </span>
                   ) : course.classes.length > 1 ? (
                     <span
@@ -742,10 +752,17 @@ export function OfferingSelector({
                         color: course.jenis === "proyek" ? "#b45309" : "#0369a1",
                         border: `1px solid ${course.jenis === "proyek" ? "#fde68a" : "#bae6fd"}`,
                         whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        maxWidth: "100%",
                         display: "inline-block",
                       }}
                     >
-                      {course.jenis === "proyek" ? "Proyek" : `Kls ${course.classes[0]?.kelas || "A"}`}
+                      {course.jenis === "proyek"
+                        ? "Proyek"
+                        : (course.classes[0]?.kelas || "A").length <= 2
+                        ? `Kls ${course.classes[0]?.kelas || "A"}`
+                        : course.classes[0]?.kelas}
                     </span>
                   )}
                 </div>
