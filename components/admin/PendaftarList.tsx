@@ -2,15 +2,23 @@
 
 import { useState } from "react";
 import * as XLSX from "xlsx";
-import { PendaftarStudentItem } from "@/lib/types";
+import { Offering, PendaftarStudentItem } from "@/lib/types";
 import { formatWIBDateTime } from "@/lib/admin-adapter";
 import { AdminModal, AdminModalState } from "@/components/admin/AdminModal";
 import { EditEmailModal } from "./EditEmailModal";
+import { EditPilihanModal } from "./EditPilihanModal";
 
 interface PendaftarListProps {
   pendaftar: PendaftarStudentItem[];
+  offerings?: Offering[];
   kelasList: string[];
   onBatalDaftar?: (nim: string) => Promise<void>;
+  onUpdatePilihan?: (
+    nim: string,
+    offeringIds: number[],
+    allowOverQuota: boolean,
+    resetEmailStatus: boolean
+  ) => Promise<void>;
   onRefresh?: () => Promise<void>;
   onEmailUpdated?: (nim: string, newEmail: string, emailTerkirim: boolean) => void;
 }
@@ -18,12 +26,21 @@ interface PendaftarListProps {
 type SortField = "nim" | "nama" | "kelas" | "waktu";
 type SortOrder = "asc" | "desc";
 
-export function PendaftarList({ pendaftar, kelasList, onBatalDaftar, onRefresh, onEmailUpdated }: PendaftarListProps) {
+export function PendaftarList({
+  pendaftar,
+  offerings = [],
+  kelasList,
+  onBatalDaftar,
+  onUpdatePilihan,
+  onRefresh,
+  onEmailUpdated,
+}: PendaftarListProps) {
   const [search, setSearch] = useState("");
   const [filterKelas, setFilterKelas] = useState("all");
   const [sortField, setSortField] = useState<SortField>("waktu");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [editingStudent, setEditingStudent] = useState<PendaftarStudentItem | null>(null);
+  const [editingPilihanStudent, setEditingPilihanStudent] = useState<PendaftarStudentItem | null>(null);
   const [modal, setModal] = useState<AdminModalState>({
     isOpen: false,
     type: "info",
@@ -208,7 +225,9 @@ export function PendaftarList({ pendaftar, kelasList, onBatalDaftar, onRefresh, 
                   </span>
                 </div>
               </th>
-              {onBatalDaftar && <th style={{ padding: "8px 8px", width: 85, textAlign: "center", whiteSpace: "nowrap" }}>Aksi</th>}
+              {(onBatalDaftar || onUpdatePilihan) && (
+                <th style={{ padding: "8px 8px", width: 120, textAlign: "center", whiteSpace: "nowrap" }}>Aksi</th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -291,35 +310,50 @@ export function PendaftarList({ pendaftar, kelasList, onBatalDaftar, onRefresh, 
                       );
                     })()}
                   </td>
-                  {onBatalDaftar && (
-                    <td style={{ padding: "8px 12px", textAlign: "center" }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-danger"
-                        style={{ padding: "3px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)" }}
-                        onClick={() => {
-                          setModal({
-                            isOpen: true,
-                            type: "danger",
-                            title: "Batalkan Pendaftaran",
-                            message: `Apakah Anda yakin ingin membatalkan pendaftaran untuk ${item.nama} (${item.nim})? Kuota mata kuliah akan dikembalikan dan mahasiswa dapat memilih ulang.`,
-                            confirmText: "Ya, Batalkan",
-                            onConfirm: async () => {
-                              setModal((prev) => ({ ...prev, isOpen: false }));
-                              await onBatalDaftar(item.nim);
-                            },
-                          });
-                        }}
-                      >
-                        Batalkan
-                      </button>
+                  {(onBatalDaftar || onUpdatePilihan) && (
+                    <td style={{ padding: "8px 10px", textAlign: "center" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", alignItems: "center" }}>
+                        {onUpdatePilihan && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-secondary"
+                            style={{ padding: "3px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)", width: "100%" }}
+                            onClick={() => setEditingPilihanStudent(item)}
+                            title="Hapus atau ganti mata kuliah tertentu tanpa membatalkan semuanya"
+                          >
+                            Ubah Matkul
+                          </button>
+                        )}
+                        {onBatalDaftar && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger"
+                            style={{ padding: "3px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)", width: "100%" }}
+                            onClick={() => {
+                              setModal({
+                                isOpen: true,
+                                type: "danger",
+                                title: "Batalkan Semua Pilihan",
+                                message: `Apakah Anda yakin ingin membatalkan SELURUH pendaftaran untuk ${item.nama} (${item.nim})? Kuota semua mata kuliah akan dikembalikan dan mahasiswa dapat memilih ulang.`,
+                                confirmText: "Ya, Batalkan Semua",
+                                onConfirm: async () => {
+                                  setModal((prev) => ({ ...prev, isOpen: false }));
+                                  await onBatalDaftar(item.nim);
+                                },
+                              });
+                            }}
+                          >
+                            Batalkan Semua
+                          </button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan={onBatalDaftar ? 7 : 6} style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}>
+                <td colSpan={onBatalDaftar || onUpdatePilihan ? 8 : 7} style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}>
                   Belum ada data pendaftar yang cocok.
                 </td>
               </tr>
@@ -353,6 +387,16 @@ export function PendaftarList({ pendaftar, kelasList, onBatalDaftar, onRefresh, 
               message: `Email mahasiswa ${editingStudent.nama} (${editingStudent.nim}) berhasil diperbarui menjadi "${newEmail}".`,
             });
           }}
+        />
+      )}
+
+      {onUpdatePilihan && (
+        <EditPilihanModal
+          isOpen={Boolean(editingPilihanStudent)}
+          student={editingPilihanStudent}
+          offerings={offerings}
+          onClose={() => setEditingPilihanStudent(null)}
+          onSave={onUpdatePilihan}
         />
       )}
     </div>

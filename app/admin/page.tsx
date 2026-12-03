@@ -747,15 +747,43 @@ export default function AdminPage() {
     showAdminPopup("success", "Balasan Kendala Tersimpan", "Pesan dari admin berhasil disimpan dan dapat dibaca oleh mahasiswa.");
   };
 
-  // Handler Batalkan Pendaftaran Per NIM
+  // Handler Batalkan Pendaftaran Per NIM (seluruh pilihan)
   const handleBatalDaftar = async (nim: string) => {
-    const { error } = await supabase.rpc("admin_batal_daftar", { p_nim: nim });
-    if (error) {
-      showAdminPopup("danger", "Gagal Membatalkan", error.message);
+    const { data, error } = await supabase.rpc("admin_batal_daftar", { p_nim: nim });
+    const errMsg = getRpcFailure(error, data, "Gagal membatalkan pendaftaran.");
+    if (errMsg) {
+      showAdminPopup("danger", "Gagal Membatalkan", errMsg);
       return;
     }
     loadAdminData();
     showAdminPopup("success", "Pendaftaran Dibatalkan", `Pendaftaran untuk NIM ${nim} berhasil dibatalkan dan kuota dikembalikan.`);
+  };
+
+  // Handler Ubah / Hapus Sebagian Pilihan Mata Kuliah Mahasiswa
+  const handleUpdatePilihanMahasiswa = async (
+    nim: string,
+    offeringIds: number[],
+    allowOverQuota: boolean,
+    resetEmailStatus: boolean
+  ) => {
+    const { data, error } = await supabase.rpc("admin_ubah_pilihan_mahasiswa", {
+      p_nim: nim,
+      p_offering_ids: offeringIds,
+      p_izinkan_lebih_kuota: allowOverQuota,
+      p_reset_email_status: resetEmailStatus,
+    });
+    const errMsg = getRpcFailure(error, data, "Gagal memperbarui pilihan mata kuliah mahasiswa.");
+    if (errMsg) {
+      throw new Error(errMsg);
+    }
+    const res = data as { removed_count?: number; added_count?: number; message?: string } | null;
+    await loadAdminData(true);
+    showAdminPopup(
+      "success",
+      "Pilihan Diperbarui",
+      res?.message ||
+        `Pilihan mata kuliah untuk NIM ${nim} berhasil diperbarui (hapus ${res?.removed_count ?? 0}, tambah ${res?.added_count ?? 0}).`
+    );
   };
 
   // Handler update email mahasiswa di state lokal pendaftar
@@ -1277,8 +1305,10 @@ export default function AdminPage() {
           {activeTab === "pendaftar" && (
             <PendaftarList
               pendaftar={pendaftar}
+              offerings={offerings}
               kelasList={kelasList}
               onBatalDaftar={handleBatalDaftar}
+              onUpdatePilihan={handleUpdatePilihanMahasiswa}
               onEmailUpdated={handleEmailUpdated}
               onRefresh={async () => {
                 await loadAdminData(true);

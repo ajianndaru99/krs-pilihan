@@ -100,6 +100,7 @@ export function parseExportFallbackPendaftar(raw: unknown): PendaftarStudentItem
     const registered_at = String(r.waktu_daftar || r["Waktu Registrasi"] || r.created_at || "");
     const offId = Number(r.offering_id || r.id || 0);
     const offNama = String(r.nama_pilihan || r["Mata Kuliah / Proyek"] || r.nama || "").trim();
+    const offKelas = String(r.kelas_pilihan || r["Kelas Pilihan"] || "").trim();
     const offJenis = String(r.jenis || r.Jenis || "matkul").trim();
     const offTopik = String(r.topik || r.Topik || "").trim();
 
@@ -120,6 +121,7 @@ export function parseExportFallbackPendaftar(raw: unknown): PendaftarStudentItem
       map.get(nim)!.pilihan.push({
         id: offId,
         nama: offNama,
+        kelas: offKelas || undefined,
         jenis: offJenis,
         topik: offTopik,
       });
