@@ -39,11 +39,22 @@ import { SystemLogsViewer } from "@/components/admin/SystemLogsViewer";
 import { EmailMonitorPanel } from "@/components/admin/EmailMonitorPanel";
 import { AdminModal, AdminModalState, AdminModalType } from "@/components/admin/AdminModal";
 import { PortalSettingsModal } from "@/components/admin/PortalSettingsModal";
+import { SpAdminSection, SpAdminTab } from "@/components/admin/sp/SpAdminSection";
 
 // Interval 25 detik — cukup fresh untuk monitoring hari H tanpa membebani DB
 const ADMIN_POLL_INTERVAL_MS = 25000;
 
-type AdminTab = "offerings" | "pendaftar" | "import_jadwal" | "import_mahasiswa" | "pengajuan" | "complaints" | "email_monitor" | "logs" | "batal_reset";
+type AdminTab =
+  | SpAdminTab
+  | "offerings"
+  | "pendaftar"
+  | "import_jadwal"
+  | "import_mahasiswa"
+  | "pengajuan"
+  | "complaints"
+  | "email_monitor"
+  | "logs"
+  | "batal_reset";
 
 interface SupabaseUserSession {
   email?: string;
@@ -71,7 +82,7 @@ export default function AdminPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Data Dashboard
-  const [activeTab, setActiveTab] = useState<AdminTab>("offerings");
+  const [activeTab, setActiveTab] = useState<AdminTab>("sp_portal");
   const [portalOpen, setPortalOpen] = useState(false);
   const [status, setStatus] = useState<AdminSystemStatus | null>(null);
   const [offerings, setOfferings] = useState<Offering[]>([]);
@@ -1153,9 +1164,35 @@ export default function AdminPage() {
             marginBottom: "1.5rem",
           }}
         >
+          {/* SEMESTER PENDEK (SP) */}
+          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#1d4ed8", textTransform: "uppercase", letterSpacing: "0.08em", padding: "0.25rem 0.75rem 0.5rem" }}>
+            Semester Pendek (SP)
+          </div>
+          <button
+            type="button"
+            className={`admin-nav-item ${activeTab === "sp_portal" ? "active" : ""}`}
+            onClick={() => setActiveTab("sp_portal")}
+          >
+            <span>Portal &amp; Aturan SP</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-nav-item ${activeTab === "sp_offerings" ? "active" : ""}`}
+            onClick={() => setActiveTab("sp_offerings")}
+          >
+            <span>Matkul &amp; SKS SP</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-nav-item ${activeTab === "sp_pendaftar" ? "active" : ""}`}
+            onClick={() => setActiveTab("sp_pendaftar")}
+          >
+            <span>Pendaftar &amp; Bayar SP</span>
+          </button>
+
           {/* MENU UTAMA */}
-          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--text-light)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "0.25rem 0.75rem 0.5rem" }}>
-            Menu Utama
+          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--text-light)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "1.25rem 0.75rem 0.5rem" }}>
+            Matkul Pilihan (Arsip)
           </div>
           <button
             type="button"
@@ -1290,6 +1327,10 @@ export default function AdminPage() {
 
         {/* Content Area */}
         <div style={{ flex: 1, minWidth: 320, width: "100%" }}>
+          {(activeTab === "sp_portal" || activeTab === "sp_offerings" || activeTab === "sp_pendaftar") && (
+            <SpAdminSection tab={activeTab} showPopup={showAdminPopup} />
+          )}
+
           {activeTab === "offerings" && (
             <OfferingManager
               offerings={offerings}
