@@ -176,7 +176,7 @@ export function SpCheckNimCard({
               </Link>
               <div style={{ marginTop: "0.45rem" }}>
                 <Link href="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>
-                  Kembali ke halaman Mata Kuliah Pilihan
+                  Ganti Portal (Pilih KRS Pilihan / Semester Pendek)
                 </Link>
               </div>
             </div>

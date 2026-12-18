@@ -18,6 +18,8 @@ export type SpAdminTab = "sp_portal" | "sp_offerings" | "sp_pendaftar";
 
 interface SpAdminSectionProps {
   tab: SpAdminTab;
+  refreshSignal?: number;
+  onStatusUpdated?: (nextStatus: SpAdminStatus | null) => void;
   showPopup: (type: AdminModalType, title: string, message: string) => void;
 }
 
@@ -28,7 +30,7 @@ function getRpcError(error: { message: string } | null, data: unknown, fallback:
   return null;
 }
 
-export function SpAdminSection({ tab, showPopup }: SpAdminSectionProps) {
+export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPopup }: SpAdminSectionProps) {
   const [status, setStatus] = useState<SpAdminStatus | null>(null);
   const [offerings, setOfferings] = useState<SpOffering[]>([]);
   const [pendaftar, setPendaftar] = useState<SpPendaftarItem[]>([]);
@@ -50,28 +52,19 @@ export function SpAdminSection({ tab, showPopup }: SpAdminSectionProps) {
         return;
       }
       setSchemaMissing(null);
-      setStatus(normalizeSpAdminStatus(stRes.data));
+      const normalized = normalizeSpAdminStatus(stRes.data);
+      setStatus(normalized);
+      onStatusUpdated?.(normalized);
       setOfferings(parseSpOfferingsData(offRes.data));
       setPendaftar(parseSpPendaftarData(pendRes.data));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [onStatusUpdated]);
 
   useEffect(() => {
     void loadSpData(false);
-  }, [loadSpData]);
-
-  const handleTogglePortal = async (nextOpen: boolean) => {
-    const { data, error } = await supabase.rpc("admin_sp_toggle_portal", { p_buka: nextOpen });
-    const err = getRpcError(error, data, "Gagal mengubah status portal SP.");
-    if (err) {
-      showPopup("danger", "Gagal", err);
-      return;
-    }
-    await loadSpData(true);
-    showPopup("success", "Status Portal SP", nextOpen ? "Portal SP berhasil dibuka." : "Portal SP berhasil ditutup.");
-  };
+  }, [loadSpData, refreshSignal]);
 
   const handleSaveSettings = async (payload: {
     mode: "manual" | "scheduled";
@@ -247,7 +240,6 @@ export function SpAdminSection({ tab, showPopup }: SpAdminSectionProps) {
       {tab === "sp_portal" && (
         <SpPortalSection
           status={status}
-          onTogglePortal={handleTogglePortal}
           onSaveSettings={handleSaveSettings}
         />
       )}

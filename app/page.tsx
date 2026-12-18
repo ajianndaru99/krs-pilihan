@@ -11,8 +11,10 @@ import {
   QUEUE_POLL_BASE_MS,
 } from "@/lib/rpc-resilient";
 import { Offering, StudentInfo, ModalDialogState, ModalDetailItem, ModalActionLink, PortalPublicStatus } from "@/lib/types";
+import type { SpPortalStatus } from "@/lib/sp-types";
 import { findClashBetweenOfferings } from "@/lib/schedule-conflict";
 import { InteractiveModal } from "@/components/student/InteractiveModal";
+import { PortalGateway } from "@/components/student/PortalGateway";
 import { CheckNimCard } from "@/components/student/CheckNimCard";
 import { QueueCard } from "@/components/student/QueueCard";
 import { OfferingSelector, getCourseBaseName } from "@/components/student/OfferingSelector";
@@ -136,7 +138,9 @@ export default function StudentPage() {
   const portalRefreshScheduledRef = useRef(false);
 
   // State portal status & countdown untuk fase login
+  const [portalView, setPortalView] = useState<"gateway" | "pilihan">("gateway");
   const [portalStatus, setPortalStatus] = useState<PortalPublicStatus | null>(null);
+  const [spPortalStatus, setSpPortalStatus] = useState<SpPortalStatus | null>(null);
   const [portalCountdownSeconds, setPortalCountdownSeconds] = useState<number | null>(null);
   const portalStatusRef = useRef<PortalPublicStatus | null>(null);
   const portalServerOffsetMsRef = useRef<number>(0);
@@ -152,11 +156,21 @@ export default function StudentPage() {
     if (!force && now - lastPortalSyncTimeRef.current < 60000 && lastPortalSyncTimeRef.current > 0) return;
 
     try {
-      const { data, error } = await callRpcResilient<PortalPublicStatus>(
-        "portal_status_publik",
-        undefined,
-        { maxRetries: 2, baseDelayMs: 600, timeoutMs: 8000 }
-      );
+      const [{ data, error }, { data: spData }] = await Promise.all([
+        callRpcResilient<PortalPublicStatus>(
+          "portal_status_publik",
+          undefined,
+          { maxRetries: 2, baseDelayMs: 600, timeoutMs: 8000 }
+        ),
+        callRpcResilient<SpPortalStatus>(
+          "sp_portal_status_publik",
+          undefined,
+          { maxRetries: 1, baseDelayMs: 500, timeoutMs: 6000 }
+        ),
+      ]);
+      if (spData && spData.ok) {
+        setSpPortalStatus(spData);
+      }
       if (error || !data || !data.ok) return;
 
       const serverNow = Date.parse(data.server_now);
@@ -1323,7 +1337,15 @@ export default function StudentPage() {
         </header>
       )}
 
-      {phase === "login" && (
+      {phase === "login" && portalView === "gateway" && (
+        <PortalGateway
+          pilihanStatus={portalStatus}
+          spStatus={spPortalStatus}
+          onSelectPilihan={() => setPortalView("pilihan")}
+        />
+      )}
+
+      {phase === "login" && portalView === "pilihan" && (
         <CheckNimCard
           nim={nim}
           setNim={setNim}
@@ -1340,6 +1362,11 @@ export default function StudentPage() {
             setAdminNotice(null);
           }}
           onOpenAjukanModal={() => setShowAjukanModal(true)}
+          onBackToGateway={() => {
+            setPortalView("gateway");
+            setStudentInfo(null);
+            setAdminNotice(null);
+          }}
         />
       )}
 

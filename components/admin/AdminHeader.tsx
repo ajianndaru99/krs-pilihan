@@ -2,10 +2,13 @@
 
 import Image from "next/image";
 import { AdminSystemStatus } from "@/lib/types";
+import type { SpAdminStatus } from "@/lib/sp-types";
 
 interface AdminHeaderProps {
   portalOpen: boolean;
   status: AdminSystemStatus | null;
+  isSpMode?: boolean;
+  spStatus?: SpAdminStatus | null;
   onTogglePortal: () => void;
   onLogout: () => void;
   onRefresh?: () => void;
@@ -18,6 +21,8 @@ interface AdminHeaderProps {
 export function AdminHeader({
   portalOpen,
   status,
+  isSpMode = false,
+  spStatus = null,
   onTogglePortal,
   onLogout,
   onRefresh,
@@ -26,6 +31,8 @@ export function AdminHeader({
   isRefreshing,
   lastSyncTime,
 }: AdminHeaderProps) {
+  const effectivePortalOpen = isSpMode ? Boolean(spStatus?.portal_open) : portalOpen;
+  const effectivePortalMode = isSpMode ? spStatus?.portal_mode : status?.portal_mode;
   // Format tanggal Indonesia formal (Reference Gambar 3)
   const todayFormatted = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
@@ -71,26 +78,26 @@ export function AdminHeader({
                   fontWeight: 700,
                   padding: "3px 10px",
                   borderRadius: "var(--radius-full)",
-                  backgroundColor: portalOpen ? "var(--success-light)" : "var(--danger-light)",
-                  color: portalOpen ? "var(--success)" : "var(--danger)",
-                  border: `1px solid ${portalOpen ? "var(--success-border)" : "var(--danger-border)"}`,
+                  backgroundColor: effectivePortalOpen ? "var(--success-light)" : "var(--danger-light)",
+                  color: effectivePortalOpen ? "var(--success)" : "var(--danger)",
+                  border: `1px solid ${effectivePortalOpen ? "var(--success-border)" : "var(--danger-border)"}`,
                 }}
               >
-                {portalOpen ? "PORTAL DIBUKA" : "PORTAL DITUTUP"}
+                {effectivePortalOpen ? "PORTAL DIBUKA" : "PORTAL DITUTUP"}
               </span>
-              {status?.portal_mode && (
+              {effectivePortalMode && (
                 <span
                   style={{
                     fontSize: "0.72rem",
                     fontWeight: 700,
                     padding: "3px 9px",
                     borderRadius: "var(--radius-full)",
-                    backgroundColor: status.portal_mode === "scheduled" ? "#eff6ff" : "#f8fafc",
-                    color: status.portal_mode === "scheduled" ? "#1d4ed8" : "#475569",
-                    border: `1px solid ${status.portal_mode === "scheduled" ? "#bfdbfe" : "#e2e8f0"}`,
+                    backgroundColor: effectivePortalMode === "scheduled" ? "#eff6ff" : "#f8fafc",
+                    color: effectivePortalMode === "scheduled" ? "#1d4ed8" : "#475569",
+                    border: `1px solid ${effectivePortalMode === "scheduled" ? "#bfdbfe" : "#e2e8f0"}`,
                   }}
                 >
-                  {status.portal_mode === "scheduled" ? "TERJADWAL" : "MANUAL"}
+                  {effectivePortalMode === "scheduled" ? "TERJADWAL" : "MANUAL"}
                 </span>
               )}
               <span
@@ -99,16 +106,20 @@ export function AdminHeader({
                   fontWeight: 700,
                   padding: "3px 10px",
                   borderRadius: "var(--radius-full)",
-                  backgroundColor: "#f0fdf4",
-                  color: "var(--primary)",
-                  border: "1px solid #bbf7d0",
+                  backgroundColor: isSpMode ? "#eff6ff" : "#f0fdf4",
+                  color: isSpMode ? "#1d4ed8" : "var(--primary)",
+                  border: `1px solid ${isSpMode ? "#bfdbfe" : "#bbf7d0"}`,
                 }}
               >
-                T.A. 2026/2027
+                {isSpMode
+                  ? `SEMESTER PENDEK • ${spStatus?.min_sks ?? 1}-${spStatus?.max_sks ?? 6} SKS`
+                  : "T.A. 2026/2027"}
               </span>
             </div>
             <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: "0.25rem", margin: 0 }}>
-              Fakultas Pertanian INSTIPER Yogyakarta • Sistem KRS Pilihan
+              {isSpMode
+                ? "Fakultas Pertanian INSTIPER Yogyakarta • Mode Semester Pendek (SP)"
+                : "Fakultas Pertanian INSTIPER Yogyakarta • Sistem KRS Pilihan"}
             </p>
           </div>
         </div>
@@ -183,10 +194,16 @@ export function AdminHeader({
           <button
             type="button"
             onClick={onTogglePortal}
-            className={portalOpen ? "btn btn-danger" : "btn btn-primary"}
+            className={effectivePortalOpen ? "btn btn-danger" : "btn btn-primary"}
             style={{ fontSize: "0.85rem", padding: "0.6rem 1.15rem" }}
           >
-            {portalOpen ? "Tutup Portal" : "Buka Portal"}
+            {effectivePortalOpen
+              ? isSpMode
+                ? "Tutup Portal SP"
+                : "Tutup Portal"
+              : isSpMode
+                ? "Buka Portal SP"
+                : "Buka Portal"}
           </button>
 
           <button
@@ -200,8 +217,8 @@ export function AdminHeader({
         </div>
       </header>
 
-      {/* 4 Soft Pastel KPI Stat Cards (Reference Gambar 3) */}
-      {status && (
+      {/* 4 Soft Pastel KPI Stat Cards (Menyesuaikan Mode SP vs Matkul Pilihan) */}
+      {(status || spStatus) && (
         <div
           style={{
             display: "grid",
@@ -210,59 +227,93 @@ export function AdminHeader({
             marginBottom: "1.5rem",
           }}
         >
-          {/* Card 1: Total Mahasiswa (Soft Blue) */}
-          <div className="stat-card stat-card-blue">
-            <div className="stat-label">Total Mahasiswa</div>
-            <div className="stat-value">{status.total_students ?? 0}</div>
-            <div className="stat-sub">Mahasiswa Terdaftar Aktif</div>
-          </div>
+          {isSpMode ? (
+            <>
+              <div className="stat-card stat-card-blue">
+                <div className="stat-label">Total Mahasiswa</div>
+                <div className="stat-value">{status?.total_students ?? 0}</div>
+                <div className="stat-sub">Mahasiswa Aktif Dapat Mengambil SP</div>
+              </div>
 
-          {/* Card 2: Sudah Mendaftar (Soft Teal) */}
-          <div className="stat-card stat-card-teal">
-            <div className="stat-label">Sudah Mendaftar</div>
-            <div className="stat-value">{status.sudah_daftar ?? status.total_registered ?? 0}</div>
-            <div className="stat-sub">Selesai Memilih KRS</div>
-          </div>
+              <div className="stat-card stat-card-teal">
+                <div className="stat-label">Pendaftar SP</div>
+                <div className="stat-value">{spStatus?.total_pendaftar ?? 0}</div>
+                <div className="stat-sub">Selesai Mengisi KRS SP</div>
+              </div>
 
-          {/* Card 3: Sesi Aktif Saat Ini (Soft Amber) */}
-          <div className="stat-card stat-card-amber">
-            <div className="stat-label">Sesi Aktif Memilih</div>
-            <div className="stat-value">
-              {status.active_queue ?? 0} <span style={{ fontSize: "1.25rem", opacity: 0.65 }}>/ {status.max_active ?? 30}</span>
-            </div>
-            <div className="stat-sub">Kapasitas Slot Bersamaan</div>
-            {onSapuSesi && (status.active_queue ?? 0) > 0 && (
-              <button
-                type="button"
-                onClick={onSapuSesi}
-                disabled={isRefreshing}
-                style={{
-                  marginTop: "0.5rem",
-                  padding: "3px 8px",
-                  fontSize: "0.7rem",
-                  fontWeight: 700,
-                  backgroundColor: "#ffffff",
-                  color: "#b45309",
-                  border: "1px solid #fde68a",
-                  borderRadius: "var(--radius-sm)",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-                title="Bersihkan sesi mahasiswa yang sudah keluar atau idle"
-              >
-                <span>Sapukan Sesi Tertahan</span>
-              </button>
-            )}
-          </div>
+              <div className="stat-card stat-card-amber">
+                <div className="stat-label">Verifikasi Pembayaran</div>
+                <div className="stat-value">
+                  {spStatus?.sudah_bayar ?? 0}{" "}
+                  <span style={{ fontSize: "1.25rem", opacity: 0.65 }}>/ {spStatus?.total_pendaftar ?? 0}</span>
+                </div>
+                <div className="stat-sub">{spStatus?.belum_bayar ?? 0} Belum Verifikasi Bayar</div>
+              </div>
 
-          {/* Card 4: Antrian Menunggu (Soft Green) */}
-          <div className="stat-card stat-card-green">
-            <div className="stat-label">Antrian Menunggu</div>
-            <div className="stat-value">{status.waiting_queue ?? 0}</div>
-            <div className="stat-sub">Mahasiswa di Ruang Tunggu</div>
-          </div>
+              <div className="stat-card stat-card-green">
+                <div className="stat-label">Matkul SP Dibuka</div>
+                <div className="stat-value">{spStatus?.total_offerings ?? 0}</div>
+                <div className="stat-sub">
+                  Batas {spStatus?.min_sks ?? 1}-{spStatus?.max_sks ?? 6} SKS Per Mahasiswa
+                </div>
+              </div>
+            </>
+          ) : (
+            status && (
+              <>
+                <div className="stat-card stat-card-blue">
+                  <div className="stat-label">Total Mahasiswa</div>
+                  <div className="stat-value">{status.total_students ?? 0}</div>
+                  <div className="stat-sub">Mahasiswa Terdaftar Aktif</div>
+                </div>
+
+                <div className="stat-card stat-card-teal">
+                  <div className="stat-label">Sudah Mendaftar</div>
+                  <div className="stat-value">{status.sudah_daftar ?? status.total_registered ?? 0}</div>
+                  <div className="stat-sub">Selesai Memilih KRS</div>
+                </div>
+
+                <div className="stat-card stat-card-amber">
+                  <div className="stat-label">Sesi Aktif Memilih</div>
+                  <div className="stat-value">
+                    {status.active_queue ?? 0}{" "}
+                    <span style={{ fontSize: "1.25rem", opacity: 0.65 }}>/ {status.max_active ?? 30}</span>
+                  </div>
+                  <div className="stat-sub">Kapasitas Slot Bersamaan</div>
+                  {onSapuSesi && (status.active_queue ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={onSapuSesi}
+                      disabled={isRefreshing}
+                      style={{
+                        marginTop: "0.5rem",
+                        padding: "3px 8px",
+                        fontSize: "0.7rem",
+                        fontWeight: 700,
+                        backgroundColor: "#ffffff",
+                        color: "#b45309",
+                        border: "1px solid #fde68a",
+                        borderRadius: "var(--radius-sm)",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                      }}
+                      title="Bersihkan sesi mahasiswa yang sudah keluar atau idle"
+                    >
+                      <span>Sapukan Sesi Tertahan</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="stat-card stat-card-green">
+                  <div className="stat-label">Antrian Menunggu</div>
+                  <div className="stat-value">{status.waiting_queue ?? 0}</div>
+                  <div className="stat-sub">Mahasiswa di Ruang Tunggu</div>
+                </div>
+              </>
+            )
+          )}
         </div>
       )}
     </div>

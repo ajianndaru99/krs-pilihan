@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { StudentInfo, PortalPublicStatus } from "@/lib/types";
 import { ScheduleOverviewModal } from "./ScheduleOverviewModal";
 import { PortalStatusBanner } from "./PortalStatusBanner";
@@ -28,6 +27,7 @@ interface CheckNimCardProps {
   onJoinQueue: (e: React.FormEvent) => void;
   onResetVerification: () => void;
   onOpenAjukanModal: () => void;
+  onBackToGateway?: () => void;
 }
 
 export function CheckNimCard({
@@ -43,6 +43,7 @@ export function CheckNimCard({
   onJoinQueue,
   onResetVerification,
   onOpenAjukanModal,
+  onBackToGateway,
 }: CheckNimCardProps) {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
 
@@ -563,40 +564,18 @@ export function CheckNimCard({
         )}
       </div>
 
-      {/* Tautan ke Portal Semester Pendek (SP) */}
-      <div
-        className="card"
-        style={{
-          marginTop: "1rem",
-          padding: "1rem 1.25rem",
-          borderRadius: "var(--radius-lg)",
-          backgroundColor: "#eff6ff",
-          border: "1px solid #bfdbfe",
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.5rem",
-          textAlign: "center",
-        }}
-      >
-        <div style={{ fontSize: "0.86rem", fontWeight: 800, color: "#1e40af" }}>
-          Pendaftaran Semester Pendek (SP) - Maks. 6 SKS
+      {onBackToGateway && (
+        <div style={{ textAlign: "center", marginTop: "0.9rem" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onBackToGateway}
+            style={{ fontSize: "0.82rem", padding: "0.5rem 1rem" }}
+          >
+            Kembali Pilih Portal (KRS Pilihan / Semester Pendek)
+          </button>
         </div>
-        <div style={{ fontSize: "0.78rem", color: "#1e3a8a", lineHeight: 1.45 }}>
-          Untuk mengisi atau mencetak bukti KRS Semester Pendek, silakan masuk melalui portal khusus SP.
-        </div>
-        <Link
-          href="/sp"
-          className="btn btn-primary"
-          style={{
-            marginTop: "0.2rem",
-            width: "100%",
-            textDecoration: "none",
-            fontWeight: 700,
-          }}
-        >
-          Masuk ke Portal Semester Pendek (/sp)
-        </Link>
-      </div>
+      )}
 
       {/* Modal Jadwal & Kuota Terbuka untuk Semua Mahasiswa (Sebelum & Sesudah Verifikasi NIM) */}
       <ScheduleOverviewModal
