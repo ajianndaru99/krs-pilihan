@@ -10,10 +10,13 @@ interface SpOfferingSelectorProps {
   minSks: number;
   maxSks: number;
   isSubmitting: boolean;
+  isRefreshingQuota?: boolean;
   onToggleOffering: (offering: SpOffering) => void;
   onSubmitSelection: () => void;
   onResetAll: () => void;
   onBack: () => void;
+  onRequestUsulan: (prefill: string) => void;
+  onRefreshQuota: () => void;
 }
 
 function formatJam(jam: string): string {
@@ -28,10 +31,13 @@ export function SpOfferingSelector({
   minSks,
   maxSks,
   isSubmitting,
+  isRefreshingQuota = false,
   onToggleOffering,
   onSubmitSelection,
   onResetAll,
   onBack,
+  onRequestUsulan,
+  onRefreshQuota,
 }: SpOfferingSelectorProps) {
   const [search, setSearch] = useState("");
 
@@ -64,9 +70,10 @@ export function SpOfferingSelector({
   const remainingSks = Math.max(0, maxSks - totalSks);
   const progressPct = Math.min(100, Math.round((totalSks / Math.max(1, maxSks)) * 100));
   const isReadyToSubmit = totalSks >= minSks && totalSks <= maxSks && selectedIds.length > 0;
+  const trimmedSearch = search.trim();
 
   return (
-    <div style={{ maxWidth: 960, margin: "0 auto 2.5rem" }}>
+    <div className="has-mobile-bottom-bar" style={{ maxWidth: 960, margin: "0 auto 2.5rem" }}>
       {/* Peringatan keras: hanya sekali pengisian, pilih semua matkul sekaligus */}
       <div
         role="alert"
@@ -128,7 +135,7 @@ export function SpOfferingSelector({
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div className="sp-desktop-only" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
             <button type="button" className="btn btn-secondary" onClick={onBack} disabled={isSubmitting}>
               Ganti NIM
             </button>
@@ -169,7 +176,7 @@ export function SpOfferingSelector({
         </div>
       </div>
 
-      {/* Pencarian */}
+      {/* Pencarian & Aksi Cepat */}
       <div style={{ marginBottom: "1rem" }}>
         <input
           type="text"
@@ -178,18 +185,78 @@ export function SpOfferingSelector({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.5rem",
+            marginTop: "0.55rem",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => onRequestUsulan(trimmedSearch)}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              color: "#1d4ed8",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              textDecoration: "underline",
+            }}
+          >
+            Matkul tidak ada di daftar? Usulkan ke Admin
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onRefreshQuota}
+            disabled={isRefreshingQuota || isSubmitting}
+            style={{ fontSize: "0.78rem" }}
+          >
+            {isRefreshingQuota ? "Memperbarui..." : "Perbarui Kuota"}
+          </button>
+        </div>
       </div>
 
       {/* Daftar Matkul SP */}
       {filteredOfferings.length === 0 ? (
-        <div className="card" style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}>
-          Belum ada mata kuliah Semester Pendek yang dibuka atau cocok dengan pencarian Anda.
+        <div
+          className="card"
+          style={{
+            padding: "1.75rem 1.25rem",
+            textAlign: "center",
+            border: "1.5px dashed #93c5fd",
+            backgroundColor: "#eff6ff",
+          }}
+        >
+          <div style={{ fontWeight: 700, color: "#1e3a8a", marginBottom: "0.35rem" }}>
+            {trimmedSearch
+              ? `Mata kuliah "${trimmedSearch}" tidak ditemukan di daftar SP.`
+              : "Belum ada mata kuliah Semester Pendek yang dibuka."}
+          </div>
+          <p style={{ fontSize: "0.82rem", color: "#1e40af", margin: "0 0 1rem" }}>
+            Anda dapat mengusulkan mata kuliah tersebut agar ditinjau oleh admin.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onRequestUsulan(trimmedSearch)}
+            style={{ fontWeight: 700 }}
+          >
+            {trimmedSearch ? `Usulkan "${trimmedSearch}" ke Admin` : "Usulkan Mata Kuliah ke Admin"}
+          </button>
         </div>
       ) : (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
             gap: "0.85rem",
           }}
         >
@@ -293,6 +360,37 @@ export function SpOfferingSelector({
           })}
         </div>
       )}
+
+      {/* Bar Simpan Tetap Khusus Layar HP */}
+      <div className="sp-mobile-submit-bar">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)" }}>
+            {selectedItems.length} Matkul
+          </div>
+          <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-main)", whiteSpace: "nowrap" }}>
+            {totalSks} / {maxSks} SKS
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "0.4rem", flexShrink: 0 }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onBack}
+            disabled={isSubmitting}
+          >
+            Keluar
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={onSubmitSelection}
+            disabled={!isReadyToSubmit || isSubmitting}
+            style={{ fontWeight: 700 }}
+          >
+            {isSubmitting ? "Menyimpan..." : "Simpan Sekaligus"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

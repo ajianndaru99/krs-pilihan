@@ -6,15 +6,23 @@ import {
   normalizeSpAdminStatus,
   parseSpOfferingsData,
   parseSpPendaftarData,
-  SpImportPayloadItem,
+  parseSpUsulanData,
 } from "@/lib/sp-adapter";
+import type { SpImportPayloadItem } from "@/lib/sp-import";
 import { SpPortalSection } from "./SpPortalSection";
 import { SpOfferingManager } from "./SpOfferingManager";
 import { SpPendaftarList } from "./SpPendaftarList";
+import { SpUsulanList } from "./SpUsulanList";
 import type { AdminModalType } from "@/components/admin/AdminModal";
-import type { SpAdminStatus, SpOffering, SpPendaftarItem } from "@/lib/sp-types";
+import type {
+  SpAdminStatus,
+  SpOffering,
+  SpPendaftarItem,
+  SpUsulanItem,
+  SpUsulanRingkasan,
+} from "@/lib/sp-types";
 
-export type SpAdminTab = "sp_portal" | "sp_offerings" | "sp_pendaftar";
+export type SpAdminTab = "sp_portal" | "sp_offerings" | "sp_pendaftar" | "sp_usulan";
 
 interface SpAdminSectionProps {
   tab: SpAdminTab;
@@ -34,6 +42,9 @@ export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPo
   const [status, setStatus] = useState<SpAdminStatus | null>(null);
   const [offerings, setOfferings] = useState<SpOffering[]>([]);
   const [pendaftar, setPendaftar] = useState<SpPendaftarItem[]>([]);
+  const [usulan, setUsulan] = useState<SpUsulanItem[]>([]);
+  const [usulanRingkasan, setUsulanRingkasan] = useState<SpUsulanRingkasan[]>([]);
+  const [usulanSchemaError, setUsulanSchemaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState<string | null>(null);
 
@@ -57,6 +68,24 @@ export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPo
       onStatusUpdated?.(normalized);
       setOfferings(parseSpOfferingsData(offRes.data));
       setPendaftar(parseSpPendaftarData(pendRes.data));
+
+      // Muat usulan matkul SP terpisah agar patch55 belum aktif tidak mengganggu tab SP lain
+      const usulanRes = await supabase.rpc("admin_sp_list_usulan");
+      if (usulanRes.error) {
+        setUsulanSchemaError(usulanRes.error.message);
+        setUsulan([]);
+        setUsulanRingkasan([]);
+      } else {
+        const resObj = usulanRes.data as { ok?: boolean; error?: string } | null;
+        if (resObj && resObj.ok === false) {
+          setUsulanSchemaError(resObj.error || "Gagal memuat usulan matkul SP.");
+        } else {
+          setUsulanSchemaError(null);
+          const parsedUsulan = parseSpUsulanData(usulanRes.data);
+          setUsulan(parsedUsulan.usulan);
+          setUsulanRingkasan(parsedUsulan.ringkasan);
+        }
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -165,8 +194,7 @@ export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPo
     const { data, error } = await supabase.rpc("admin_sp_import_offerings", { p_items: items });
     const err = getRpcError(error, data, "Gagal mengimpor mata kuliah SP.");
     if (err) {
-      showPopup("danger", "Impor Gagal", err);
-      return;
+      throw new Error(err);
     }
     const res = data as { inserted?: number; updated?: number } | null;
     await loadSpData(true);
@@ -212,6 +240,29 @@ export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPo
     }
     await loadSpData(true);
     showPopup("success", "Dibatalkan", `Pendaftaran SP untuk NIM ${nim} telah dibatalkan.`);
+  };
+
+  const handleTindakLanjutiUsulan = async (payload: {
+    id: number;
+    status: "approved" | "rejected";
+    catatanAdmin: string;
+    tambahKeOfferings: boolean;
+    kelas: string;
+    kuota: number;
+  }) => {
+    const { data, error } = await supabase.rpc("admin_sp_tindaklanjuti_usulan", {
+      p_id: payload.id,
+      p_status: payload.status,
+      p_catatan_admin: payload.catatanAdmin || null,
+      p_tambah_ke_offerings: payload.tambahKeOfferings,
+      p_kelas: payload.kelas,
+      p_kuota: payload.kuota,
+    });
+    const err = getRpcError(error, data, "Gagal menindaklanjuti usulan mata kuliah SP.");
+    if (err) throw new Error(err);
+    const res = data as { message?: string } | null;
+    await loadSpData(true);
+    showPopup("success", "Usulan Diproses", res?.message || "Status usulan mata kuliah SP diperbarui.");
   };
 
   if (schemaMissing) {
@@ -264,6 +315,15 @@ export function SpAdminSection({ tab, refreshSignal = 0, onStatusUpdated, showPo
           onToggleBayar={handleToggleBayar}
           onUpdatePilihan={handleUpdatePilihan}
           onBatalDaftar={handleBatalDaftar}
+        />
+      )}
+
+      {tab === "sp_usulan" && (
+        <SpUsulanList
+          usulan={usulan}
+          ringkasan={usulanRingkasan}
+          schemaError={usulanSchemaError}
+          onTindakLanjuti={handleTindakLanjutiUsulan}
         />
       )}
     </div>

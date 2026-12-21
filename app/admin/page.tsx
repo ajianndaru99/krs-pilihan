@@ -405,7 +405,10 @@ export default function AdminPage() {
   };
 
   const isSpMode =
-    activeTab === "sp_portal" || activeTab === "sp_offerings" || activeTab === "sp_pendaftar";
+    activeTab === "sp_portal" ||
+    activeTab === "sp_offerings" ||
+    activeTab === "sp_pendaftar" ||
+    activeTab === "sp_usulan";
 
   // Handler Toggle Portal (otomatis menyesuaikan mode SP atau KRS Pilihan)
   const handleTogglePortal = () => {
@@ -1201,22 +1204,12 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Admin Workbench Layout with Sidebar (Reference Gambar 3) */}
-      <div style={{ display: "flex", gap: "1.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
+      {/* Admin Workbench Layout with Sidebar (Desktop-first, responsif di HP) */}
+      <div className="admin-layout">
         {/* Sidebar Nav */}
-        <nav
-          className="card"
-          style={{
-            width: 270,
-            flexShrink: 0,
-            padding: "1.25rem 0.85rem",
-            borderRadius: "var(--radius-xl)",
-            backgroundColor: "#ffffff",
-            marginBottom: "1.5rem",
-          }}
-        >
+        <nav className="card admin-sidebar">
           {/* SEMESTER PENDEK (SP) */}
-          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#1d4ed8", textTransform: "uppercase", letterSpacing: "0.08em", padding: "0.25rem 0.75rem 0.5rem" }}>
+          <div className="admin-nav-group-label admin-nav-group-label-sp">
             Semester Pendek (SP)
           </div>
           <button
@@ -1240,9 +1233,33 @@ export default function AdminPage() {
           >
             <span>Pendaftar &amp; Bayar SP ({spStatus?.total_pendaftar ?? 0})</span>
           </button>
+          <button
+            type="button"
+            className={`admin-nav-item ${activeTab === "sp_usulan" ? "active" : ""}`}
+            onClick={() => setActiveTab("sp_usulan")}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: "0.5rem" }}>
+              <span>Usulan Matkul SP ({spStatus?.pending_usulan ?? 0})</span>
+              {(spStatus?.pending_usulan ?? 0) > 0 && (
+                <span
+                  style={{
+                    backgroundColor: "var(--warning)",
+                    color: "#ffffff",
+                    fontSize: "0.68rem",
+                    fontWeight: 800,
+                    padding: "1px 6px",
+                    borderRadius: "var(--radius-full)",
+                    flexShrink: 0,
+                  }}
+                >
+                  {spStatus?.pending_usulan} Baru
+                </span>
+              )}
+            </div>
+          </button>
 
           {/* MENU UTAMA */}
-          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--text-light)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "1.25rem 0.75rem 0.5rem" }}>
+          <div className="admin-nav-group-label">
             Matkul Pilihan (Arsip)
           </div>
           <button
@@ -1261,7 +1278,7 @@ export default function AdminPage() {
           </button>
 
           {/* DATA MASTER */}
-          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--text-light)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "1.25rem 0.75rem 0.5rem" }}>
+          <div className="admin-nav-group-label">
             Data Master
           </div>
           <button
@@ -1327,7 +1344,7 @@ export default function AdminPage() {
           </button>
 
           {/* SISTEM */}
-          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--text-light)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "1.25rem 0.75rem 0.5rem" }}>
+          <div className="admin-nav-group-label">
             Sistem
           </div>
           <button
@@ -1377,7 +1394,7 @@ export default function AdminPage() {
         </nav>
 
         {/* Content Area */}
-        <div style={{ flex: 1, minWidth: 320, width: "100%" }}>
+        <div className="admin-content">
           {isSpMode && (
             <SpAdminSection
               tab={activeTab as SpAdminTab}

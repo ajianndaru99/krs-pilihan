@@ -36,185 +36,89 @@ export function PortalGateway({
   const maxSks = spStatus?.max_sks ?? 6;
 
   return (
-    <div style={{ maxWidth: 680, margin: "1.5rem auto 2.5rem" }}>
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          textAlign: "center",
-          marginBottom: "1.35rem",
-        }}
-      >
+    <div className="portal-gateway-wrap">
+      <div className="portal-gateway-hero">
         <Image
           src="/logo-instiper.png"
           alt="Logo INSTIPER"
           width={86}
           height={78}
           priority
-          style={{ objectFit: "contain", marginBottom: "0.45rem" }}
+          className="portal-gateway-logo"
         />
-        <h1
-          style={{
-            fontSize: "clamp(1.25rem, 4vw, 1.55rem)",
-            fontWeight: 800,
-            color: "var(--primary)",
-            letterSpacing: "-0.02em",
-            textTransform: "uppercase",
-            margin: "0 0 0.25rem",
-          }}
-        >
-          Portal KRS Fakultas Pertanian
-        </h1>
-        <p style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-muted)", margin: 0 }}>
-          INSTIPER YOGYAKARTA
-        </p>
+        <h1 className="portal-gateway-title">Portal KRS Fakultas Pertanian</h1>
+        <p className="portal-gateway-subtitle">INSTIPER YOGYAKARTA</p>
       </div>
 
-      <div
-        className="card"
-        style={{
-          padding: "clamp(1.25rem, 4vw, 1.85rem)",
-          borderRadius: "var(--radius-xl)",
-          backgroundColor: "#ffffff",
-          boxShadow: "var(--shadow-card)",
-          border: "1px solid var(--border-subtle)",
-        }}
-      >
-        <div style={{ textAlign: "center", marginBottom: "1.25rem" }}>
-          <h2 style={{ fontSize: "1.08rem", fontWeight: 800, margin: "0 0 0.3rem", color: "var(--text-main)" }}>
-            Pilih Tujuan Layanan KRS Anda
-          </h2>
-          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)", margin: 0 }}>
-            Silakan pilih apakah Anda ingin masuk ke <strong>KRS Mata Kuliah Pilihan</strong> atau{" "}
-            <strong>Semester Pendek (SP)</strong>.
+      <div className="card portal-gateway-shell">
+        <div className="portal-gateway-intro">
+          <h2>Pilih Tujuan Layanan KRS Anda</h2>
+          <p>
+            Pilih layanan <strong>KRS Pilihan</strong> atau <strong>Semester Pendek (SP)</strong>.
           </p>
         </div>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(245px, 1fr))",
-            gap: "1rem",
-          }}
-        >
+        <div className="portal-gateway-grid">
           {/* Opsi 1: KRS Mata Kuliah Pilihan */}
-          <div
-            style={{
-              padding: "1.15rem",
-              borderRadius: "var(--radius-lg)",
-              border: "1.5px solid var(--border-color)",
-              backgroundColor: "#f8fafc",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              gap: "0.9rem",
-            }}
-          >
+          <div className="portal-gateway-card portal-gateway-card-pilihan">
             <div>
               <span
+                className="portal-gateway-badge"
                 style={{
-                  display: "inline-block",
-                  fontSize: "0.7rem",
-                  fontWeight: 800,
-                  padding: "2px 8px",
-                  borderRadius: "var(--radius-full)",
                   backgroundColor: pilihanPill.bg,
                   color: pilihanPill.color,
                   border: `1px solid ${pilihanPill.border}`,
-                  marginBottom: "0.6rem",
                 }}
               >
                 {pilihanPill.text}
               </span>
-              <h3 style={{ fontSize: "1.02rem", fontWeight: 800, margin: "0 0 0.35rem", color: "var(--text-main)" }}>
-                KRS Mata Kuliah Pilihan
-              </h3>
-              <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: 0, lineHeight: 1.5 }}>
-                Pemilihan mata kuliah pilihan &amp; proyek terapan, atau mengecek serta mencetak ulang tanda bukti KRS Pilihan Anda.
+              <h3 className="portal-gateway-card-title">KRS Mata Kuliah Pilihan</h3>
+              <p className="portal-gateway-card-desc">
+                Pilih matkul pilihan dan cetak ulang bukti KRS Pilihan Anda.
               </p>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+            <div className="portal-gateway-card-actions">
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary portal-gateway-btn"
                 onClick={onSelectPilihan}
-                style={{ width: "100%", fontWeight: 700, padding: "0.7rem" }}
               >
-                Masuk ke KRS Pilihan
+                Masuk KRS Pilihan
               </button>
-              <Link
-                href="/bukti"
-                style={{
-                  textAlign: "center",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  color: "var(--primary)",
-                  textDecoration: "none",
-                }}
-              >
-                Langsung Cetak Bukti KRS Pilihan
+              <Link href="/bukti" className="portal-gateway-link portal-gateway-link-pilihan">
+                Cetak Bukti KRS Pilihan
               </Link>
             </div>
           </div>
 
           {/* Opsi 2: Semester Pendek (SP) */}
-          <div
-            style={{
-              padding: "1.15rem",
-              borderRadius: "var(--radius-lg)",
-              border: "1.5px solid #93c5fd",
-              backgroundColor: "#eff6ff",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              gap: "0.9rem",
-            }}
-          >
+          <div className="portal-gateway-card portal-gateway-card-sp">
             <div>
               <span
+                className="portal-gateway-badge"
                 style={{
-                  display: "inline-block",
-                  fontSize: "0.7rem",
-                  fontWeight: 800,
-                  padding: "2px 8px",
-                  borderRadius: "var(--radius-full)",
                   backgroundColor: spPill.bg,
                   color: spPill.color,
                   border: `1px solid ${spPill.border}`,
-                  marginBottom: "0.6rem",
                 }}
               >
                 {spPill.text}
               </span>
-              <h3 style={{ fontSize: "1.02rem", fontWeight: 800, margin: "0 0 0.35rem", color: "#1e3a8a" }}>
+              <h3 className="portal-gateway-card-title portal-gateway-card-title-sp">
                 Semester Pendek (SP)
               </h3>
-              <p style={{ fontSize: "0.8rem", color: "#1e40af", margin: 0, lineHeight: 1.5 }}>
-                Pengisian KRS Semester Pendek dengan batas maksimal <strong>{maxSks} SKS</strong> per mahasiswa dan cetak bukti pendaftaran SP.
+              <p className="portal-gateway-card-desc portal-gateway-card-desc-sp">
+                Isi KRS SP maksimal <strong>{maxSks} SKS</strong> dan cetak bukti pendaftaran.
               </p>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-              <Link
-                href="/sp"
-                className="btn btn-primary"
-                style={{ width: "100%", fontWeight: 700, padding: "0.7rem", textDecoration: "none", textAlign: "center" }}
-              >
-                Masuk ke Semester Pendek (SP)
+            <div className="portal-gateway-card-actions">
+              <Link href="/sp" className="btn btn-primary portal-gateway-btn">
+                Masuk Semester Pendek
               </Link>
-              <Link
-                href="/sp/bukti"
-                style={{
-                  textAlign: "center",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  color: "#1d4ed8",
-                  textDecoration: "none",
-                }}
-              >
-                Langsung Cetak Bukti SP
+              <Link href="/sp/bukti" className="portal-gateway-link portal-gateway-link-sp">
+                Cetak Bukti SP
               </Link>
             </div>
           </div>

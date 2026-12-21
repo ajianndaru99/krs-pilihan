@@ -206,15 +206,7 @@ export default function SpBuktiPage() {
         </div>
 
         {/* Info Mahasiswa */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: "0.45rem 1.25rem",
-            fontSize: "0.85rem",
-            marginBottom: "1rem",
-          }}
-        >
+        <div className="sp-bukti-info-grid">
           <div>
             <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>NIM:</span>
             <strong>{mahasiswa.nim}</strong>

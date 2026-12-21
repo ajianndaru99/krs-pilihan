@@ -80,6 +80,27 @@ export interface SpAdminStatus {
   sudah_bayar: number;
   belum_bayar: number;
   total_offerings: number;
+  pending_usulan: number;
+}
+
+export interface SpUsulanItem {
+  id: number;
+  nim: string;
+  nama: string;
+  kelas: string;
+  nama_matkul: string;
+  sks_usulan: number;
+  catatan: string;
+  status: "pending" | "approved" | "rejected";
+  catatan_admin: string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface SpUsulanRingkasan {
+  nama_matkul: string;
+  jumlah_pengusul: number;
+  jumlah_pending: number;
 }
 
 export interface SpBuktiResponse {

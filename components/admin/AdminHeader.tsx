@@ -124,7 +124,7 @@ export function AdminHeader({
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+        <div className="admin-header-actions">
           <div
             style={{
               display: "flex",
@@ -219,14 +219,7 @@ export function AdminHeader({
 
       {/* 4 Soft Pastel KPI Stat Cards (Menyesuaikan Mode SP vs Matkul Pilihan) */}
       {(status || spStatus) && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: "1rem",
-            marginBottom: "1.5rem",
-          }}
-        >
+        <div className="admin-stat-grid">
           {isSpMode ? (
             <>
               <div className="stat-card stat-card-blue">

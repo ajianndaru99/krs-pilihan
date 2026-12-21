@@ -9,8 +9,11 @@ import { getCourseBaseName } from "@/components/student/OfferingSelector";
 import { InteractiveModal } from "@/components/student/InteractiveModal";
 import { SpCheckNimCard } from "@/components/sp/SpCheckNimCard";
 import { SpOfferingSelector } from "@/components/sp/SpOfferingSelector";
+import { SpUsulanMatkulModal } from "@/components/sp/SpUsulanMatkulModal";
 import type { ModalDetailItem, ModalDialogState } from "@/lib/types";
-import type { SpOffering, SpPortalStatus, SpStudentCheckResponse } from "@/lib/sp-types";
+import type { SpBuktiResponse, SpOffering, SpPortalStatus, SpStudentCheckResponse } from "@/lib/sp-types";
+
+const SP_QUOTA_REFRESH_MIN_MS = 10000;
 
 export default function SemesterPendekPage() {
   const router = useRouter();
@@ -22,8 +25,12 @@ export default function SemesterPendekPage() {
   const [offerings, setOfferings] = useState<SpOffering[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isRefreshingQuota, setIsRefreshingQuota] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showUsulanModal, setShowUsulanModal] = useState(false);
+  const [usulanPrefill, setUsulanPrefill] = useState("");
   const submitLockRef = useRef(false);
+  const lastQuotaRefreshAtRef = useRef(0);
 
   const [modal, setModal] = useState<ModalDialogState>({
     isOpen: false,
@@ -70,8 +77,9 @@ export default function SemesterPendekPage() {
     void loadPortalStatus();
   }, [loadPortalStatus]);
 
+  const countdownActive = countdownSeconds !== null && countdownSeconds > 0;
   useEffect(() => {
-    if (countdownSeconds === null || countdownSeconds <= 0) return;
+    if (!countdownActive) return;
     const timer = setInterval(() => {
       setCountdownSeconds((prev) => {
         if (prev === null) return null;
@@ -83,10 +91,30 @@ export default function SemesterPendekPage() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [countdownSeconds, loadPortalStatus]);
+  }, [countdownActive, loadPortalStatus]);
 
   const minSks = portalStatus?.min_sks ?? studentInfo?.min_sks ?? 1;
   const maxSks = portalStatus?.max_sks ?? studentInfo?.max_sks ?? 6;
+
+  const verifySavedOnServer = useCallback(
+    async (targetNim: string): Promise<boolean> => {
+      const { data } = await callRpcResilient<SpBuktiResponse>(
+        "sp_hasil_saya",
+        { p_nim: targetNim },
+        { maxRetries: 2, baseDelayMs: 600, timeoutMs: 9000 }
+      );
+      const saved = Boolean(data?.ok && data.pendaftaran && data.pendaftaran.pilihan.length > 0);
+      if (!saved) return false;
+
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("sp_nim", targetNim);
+        localStorage.setItem("sp_saved_nim", targetNim);
+      }
+      router.push(`/sp/bukti?nim=${encodeURIComponent(targetNim)}`);
+      return true;
+    },
+    [router]
+  );
 
   const handleCheckNim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,11 +162,56 @@ export default function SemesterPendekPage() {
         showPopup("warning", "Tidak Dapat Membuka Pilihan", resObj.error || "Portal SP belum dibuka.");
         return;
       }
+      lastQuotaRefreshAtRef.current = Date.now();
       setOfferings(parseSpOfferingsData(data));
       setSelectedIds([]);
       setPhase("select");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRefreshQuota = async () => {
+    const cleanNim = (studentInfo?.nim || nim).trim();
+    if (!cleanNim || isRefreshingQuota) return;
+
+    const elapsed = Date.now() - lastQuotaRefreshAtRef.current;
+    if (elapsed < SP_QUOTA_REFRESH_MIN_MS) {
+      const waitSec = Math.ceil((SP_QUOTA_REFRESH_MIN_MS - elapsed) / 1000);
+      showPopup("info", "Tunggu Sebentar", `Kuota baru saja diperbarui. Silakan coba lagi dalam ${waitSec} detik.`);
+      return;
+    }
+
+    setIsRefreshingQuota(true);
+    try {
+      const { data, error } = await callRpcResilient<unknown>(
+        "sp_list_offerings",
+        { p_nim: cleanNim },
+        { maxRetries: 1, baseDelayMs: 500, timeoutMs: 9000 }
+      );
+      if (error) {
+        showPopup("danger", "Gagal Memperbarui Kuota", formatFriendlySystemError(error, "Koneksi bermasalah."));
+        return;
+      }
+      const fresh = parseSpOfferingsData(data);
+      lastQuotaRefreshAtRef.current = Date.now();
+      setOfferings(fresh);
+
+      const fullRemovedNames = fresh
+        .filter((o) => selectedIds.includes(o.id) && o.sisa <= 0)
+        .map((o) => `${o.nama} (Kelas ${o.kelas})`);
+
+      if (fullRemovedNames.length > 0) {
+        const fullIds = new Set(fresh.filter((o) => o.sisa <= 0).map((o) => o.id));
+        setSelectedIds((prev) => prev.filter((id) => !fullIds.has(id)));
+        showPopup(
+          "warning",
+          "Pilihan Dihapus Karena Kuota Penuh",
+          `Mata kuliah berikut baru saja penuh dan dikeluarkan dari pilihan Anda: ${fullRemovedNames.join(", ")}.`
+        );
+      }
+    } finally {
+      setIsRefreshingQuota(false);
     }
   };
 
@@ -224,12 +297,20 @@ export default function SemesterPendekPage() {
           );
 
           setModal((prev) => ({ ...prev, isOpen: false }));
+
+          const errText = data?.error || "";
+          const shouldVerify = Boolean(error) || (data?.ok === false && errText.toLowerCase().includes("sudah pernah mengisi"));
+          if (shouldVerify) {
+            const recovered = await verifySavedOnServer(targetNim);
+            if (recovered) return;
+          }
+
           if (error) {
             showPopup("danger", "Gagal Menyimpan", formatFriendlySystemError(error, "Koneksi ke server terganggu."));
             return;
           }
           if (!data?.ok) {
-            showPopup("warning", "Pendaftaran Ditolak", data?.error || "Gagal menyimpan pilihan SP.");
+            showPopup("warning", "Pendaftaran Ditolak", errText || "Gagal menyimpan pilihan SP.");
             await handleProceedSelect();
             return;
           }
@@ -294,6 +375,7 @@ export default function SemesterPendekPage() {
           minSks={minSks}
           maxSks={maxSks}
           isSubmitting={isSubmitting}
+          isRefreshingQuota={isRefreshingQuota}
           onToggleOffering={handleToggleOffering}
           onSubmitSelection={handleSubmitSelection}
           onResetAll={() => setSelectedIds([])}
@@ -301,8 +383,28 @@ export default function SemesterPendekPage() {
             setPhase("login");
             setSelectedIds([]);
           }}
+          onRequestUsulan={(prefill) => {
+            setUsulanPrefill(prefill);
+            setShowUsulanModal(true);
+          }}
+          onRefreshQuota={() => void handleRefreshQuota()}
         />
       )}
+
+      <SpUsulanMatkulModal
+        isOpen={showUsulanModal}
+        nim={(studentInfo?.nim || nim).trim()}
+        initialNama={usulanPrefill}
+        maxSks={maxSks}
+        onClose={() => setShowUsulanModal(false)}
+        onSubmitted={(msg) =>
+          showPopup(
+            "info",
+            "Usulan Terkirim ke Admin",
+            `${msg} Usulan tidak otomatis mendaftarkan Anda. Pengisian KRS SP hanya 1 kali, jadi jika ingin mengambil matkul ini setelah ditambahkan admin, tunda menyimpan pilihan.`
+          )
+        }
+      />
 
       <InteractiveModal dialog={modal} onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))} />
     </div>
