@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { PortalPublicStatus } from "@/lib/types";
@@ -31,9 +32,9 @@ export function PortalGateway({
   spStatus,
   onSelectPilihan,
 }: PortalGatewayProps) {
+  const [activeChoice, setActiveChoice] = useState<"pilihan" | "sp" | null>(null);
   const pilihanPill = getStatusPill(pilihanStatus);
   const spPill = getStatusPill(spStatus);
-  const maxSks = spStatus?.max_sks ?? 6;
 
   return (
     <div className="portal-gateway-wrap">
@@ -60,8 +61,14 @@ export function PortalGateway({
 
         <div className="portal-gateway-grid">
           {/* Opsi 1: KRS Mata Kuliah Pilihan */}
-          <div className="portal-gateway-card portal-gateway-card-pilihan">
-            <div>
+          <div
+            className={`portal-gateway-card${activeChoice === "pilihan" ? " is-selected" : ""}`}
+            onMouseEnter={() => setActiveChoice("pilihan")}
+            onMouseLeave={() => setActiveChoice(null)}
+            onTouchStart={() => setActiveChoice("pilihan")}
+            onClick={() => setActiveChoice("pilihan")}
+          >
+            <div className="portal-gateway-card-head">
               <span
                 className="portal-gateway-badge"
                 style={{
@@ -73,28 +80,39 @@ export function PortalGateway({
                 {pilihanPill.text}
               </span>
               <h3 className="portal-gateway-card-title">KRS Mata Kuliah Pilihan</h3>
-              <p className="portal-gateway-card-desc">
-                Pilih matkul pilihan dan cetak ulang bukti KRS Pilihan Anda.
-              </p>
             </div>
 
             <div className="portal-gateway-card-actions">
               <button
                 type="button"
-                className="btn btn-secondary portal-gateway-btn"
-                onClick={onSelectPilihan}
+                className="btn portal-gateway-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveChoice("pilihan");
+                  onSelectPilihan();
+                }}
               >
-                Masuk KRS Pilihan
+                Masuk
               </button>
-              <Link href="/bukti" className="portal-gateway-link portal-gateway-link-pilihan">
+              <Link
+                href="/bukti"
+                className="portal-gateway-link"
+                onClick={(e) => e.stopPropagation()}
+              >
                 Cetak Bukti KRS Pilihan
               </Link>
             </div>
           </div>
 
           {/* Opsi 2: Semester Pendek (SP) */}
-          <div className="portal-gateway-card portal-gateway-card-sp">
-            <div>
+          <div
+            className={`portal-gateway-card${activeChoice === "sp" ? " is-selected" : ""}`}
+            onMouseEnter={() => setActiveChoice("sp")}
+            onMouseLeave={() => setActiveChoice(null)}
+            onTouchStart={() => setActiveChoice("sp")}
+            onClick={() => setActiveChoice("sp")}
+          >
+            <div className="portal-gateway-card-head">
               <span
                 className="portal-gateway-badge"
                 style={{
@@ -105,19 +123,25 @@ export function PortalGateway({
               >
                 {spPill.text}
               </span>
-              <h3 className="portal-gateway-card-title portal-gateway-card-title-sp">
-                Semester Pendek (SP)
-              </h3>
-              <p className="portal-gateway-card-desc portal-gateway-card-desc-sp">
-                Isi KRS SP maksimal <strong>{maxSks} SKS</strong> dan cetak bukti pendaftaran.
-              </p>
+              <h3 className="portal-gateway-card-title">Semester Pendek (SP)</h3>
             </div>
 
             <div className="portal-gateway-card-actions">
-              <Link href="/sp" className="btn btn-primary portal-gateway-btn">
-                Masuk Semester Pendek
+              <Link
+                href="/sp"
+                className="btn portal-gateway-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveChoice("sp");
+                }}
+              >
+                Masuk
               </Link>
-              <Link href="/sp/bukti" className="portal-gateway-link portal-gateway-link-sp">
+              <Link
+                href="/sp/bukti"
+                className="portal-gateway-link"
+                onClick={(e) => e.stopPropagation()}
+              >
                 Cetak Bukti SP
               </Link>
             </div>
