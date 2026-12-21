@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:db": "node scripts/test_db.mjs"
+    "test:db": "node scripts/test_db.mjs",
+    "test:load:sp": "node scripts/test_load_sp_readonly.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",
