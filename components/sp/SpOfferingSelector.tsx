@@ -74,29 +74,21 @@ export function SpOfferingSelector({
 
   return (
     <div className="has-mobile-bottom-bar" style={{ maxWidth: 960, margin: "0 auto 2.5rem" }}>
-      {/* Peringatan keras: hanya sekali pengisian, pilih semua matkul sekaligus */}
+      {/* Peringatan ringkas: hanya sekali pengisian */}
       <div
         role="alert"
         style={{
-          padding: "0.95rem 1.15rem",
-          borderRadius: "var(--radius-lg)",
+          padding: "0.7rem 0.95rem",
+          borderRadius: "var(--radius-md)",
           backgroundColor: "#fffbeb",
           border: "1.5px solid #f59e0b",
           color: "#78350f",
-          marginBottom: "1rem",
-          lineHeight: 1.55,
-          fontSize: "0.86rem",
+          marginBottom: "0.85rem",
+          lineHeight: 1.4,
+          fontSize: "0.82rem",
         }}
       >
-        <div style={{ fontWeight: 800, fontSize: "0.92rem", marginBottom: "0.2rem" }}>
-          PENTING: Pengisian KRS Semester Pendek Hanya Dapat Dilakukan 1 Kali
-        </div>
-        <div>
-          Centang <strong>semua mata kuliah Semester Pendek</strong> yang ingin Anda ambil{" "}
-          <strong>sekaligus dalam satu pengisian ini</strong> (minimal {minSks} SKS, maksimal {maxSks} SKS) sebelum
-          menekan tombol Simpan. Anda tidak dapat masuk kembali untuk menambahkan mata kuliah satu per satu setelah
-          disimpan.
-        </div>
+        <strong>Penting: Pengisian hanya 1 kali.</strong> Pilih semua matkul sekaligus ({minSks}–{maxSks} SKS) sebelum klik Simpan.
       </div>
 
       {/* Ringkasan SKS Berjalan */}
@@ -185,39 +177,21 @@ export function SpOfferingSelector({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.5rem",
-            marginTop: "0.55rem",
-          }}
-        >
+        <div className="sp-search-actions">
           <button
             type="button"
+            className="btn btn-sm sp-usulan-btn"
             onClick={() => onRequestUsulan(trimmedSearch)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              color: "#1d4ed8",
-              fontSize: "0.82rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              textDecoration: "underline",
-            }}
+            disabled={isSubmitting}
           >
-            Matkul tidak ada di daftar? Usulkan ke Admin
+            + Usulkan Matkul
           </button>
 
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm sp-refresh-btn"
             onClick={onRefreshQuota}
             disabled={isRefreshingQuota || isSubmitting}
-            style={{ fontSize: "0.78rem" }}
           >
             {isRefreshingQuota ? "Memperbarui..." : "Perbarui Kuota"}
           </button>

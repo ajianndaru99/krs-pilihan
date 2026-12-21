@@ -146,19 +146,17 @@ export function SpCheckNimCard({
 
             <div
               style={{
-                padding: "0.75rem 0.9rem",
+                padding: "0.65rem 0.85rem",
                 borderRadius: "var(--radius-md)",
                 backgroundColor: "#fffbeb",
                 border: "1px solid #fde68a",
                 color: "#92400e",
                 fontSize: "0.78rem",
-                lineHeight: 1.5,
+                lineHeight: 1.4,
                 marginBottom: "1rem",
               }}
             >
-              <strong>Perhatian sebelum mengisi:</strong> Pengambilan mata kuliah Semester Pendek adalah{" "}
-              <strong>{minSks} sampai {maxSks} SKS</strong> dan{" "}
-              <strong>hanya dapat dilakukan 1 kali</strong>. Pilih seluruh mata kuliah Anda sekaligus sebelum menyimpan.
+              <strong>Pengisian hanya 1 kali.</strong> Pilih semua matkul sekaligus ({minSks}–{maxSks} SKS).
             </div>
 
             <button

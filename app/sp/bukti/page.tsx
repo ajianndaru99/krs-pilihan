@@ -14,6 +14,18 @@ function formatJam(jam: string): string {
   return parts.length >= 2 ? `${parts[0]}:${parts[1]}` : jam;
 }
 
+function formatJadwalText(
+  jadwal: Array<{ hari: string; jam_mulai: string; jam_selesai: string; ruang?: string }> | undefined
+): string {
+  if (!jadwal || jadwal.length === 0) return "-";
+  return jadwal
+    .map(
+      (j) =>
+        `${j.hari}, ${formatJam(j.jam_mulai)}-${formatJam(j.jam_selesai)}${j.ruang ? ` (${j.ruang})` : ""}`
+    )
+    .join("; ");
+}
+
 export default function SpBuktiPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -93,10 +105,10 @@ export default function SpBuktiPage() {
             style={{ objectFit: "contain", display: "block", margin: "0 auto 1rem" }}
           />
           <h2 style={{ fontSize: "1.2rem", fontWeight: 800, margin: "0 0 0.4rem", color: "var(--text-main)" }}>
-            Cek Bukti Pendaftaran Semester Pendek
+            Cek Bukti Pendaftaran SP
           </h2>
           <p style={{ fontSize: "0.84rem", color: "var(--text-muted)", marginBottom: "1.25rem" }}>
-            Masukkan NIM Anda untuk melihat atau mencetak tanda bukti pemilihan Semester Pendek.
+            Masukkan NIM Anda untuk melihat atau mencetak bukti pendaftaran SP.
           </p>
 
           {errorMessage && (
@@ -134,200 +146,236 @@ export default function SpBuktiPage() {
 
   const { mahasiswa, pendaftaran } = data;
   const waktuDaftarWib = formatWaktuDaftarWib(pendaftaran.waktu_daftar);
+  const qrLink =
+    qrUrl ||
+    `${typeof window !== "undefined" ? window.location.origin : ""}/sp/bukti?nim=${encodeURIComponent(mahasiswa.nim)}&scan=1`;
+  const tanggalCetak = new Date().toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const statusColor = pendaftaran.sudah_bayar
+    ? { border: "#16a34a", color: "#166534", bg: "#f0fdf4", label: "STATUS: SUDAH BAYAR" }
+    : { border: "#d97706", color: "#b45309", bg: "#fffbeb", label: "STATUS: BELUM BAYAR" };
 
   return (
-    <div className="container" style={{ maxWidth: 820, paddingBottom: "3rem" }}>
-      <div
-        className="no-print"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          marginBottom: "1rem",
-        }}
-      >
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="btn btn-secondary" onClick={() => router.push("/sp")}>
-            Kembali ke Portal SP
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => void fetchBukti(mahasiswa.nim)}>
-            Muat Ulang Data
-          </button>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={() => window.print()} style={{ fontWeight: 700 }}>
+    <div className="container sp-bukti-page">
+      {/* Toolbar Aksi (Non-cetak) */}
+      <div className="no-print sp-bukti-toolbar">
+        <button type="button" className="btn btn-secondary sp-bukti-btn-back" onClick={() => router.push("/sp")}>
+          Kembali ke Portal SP
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary sp-bukti-btn-refresh"
+          onClick={() => void fetchBukti(mahasiswa.nim)}
+        >
+          Muat Ulang Data
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary sp-bukti-btn-print"
+          onClick={() => window.print()}
+        >
           Cetak / Simpan PDF
         </button>
       </div>
 
-      <div
-        className="card print-container"
-        style={{
-          padding: "1.75rem 2rem",
-          backgroundColor: "#ffffff",
-          border: "1px solid #cbd5e1",
-        }}
-      >
-        {/* Kop Surat Resmi */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "1rem",
-            borderBottom: "2.5px solid #0f172a",
-            paddingBottom: "0.85rem",
-            marginBottom: "1rem",
-          }}
-        >
-          <Image src="/logo-instiper.png" alt="Logo INSTIPER" width={62} height={62} priority />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#15803d", textTransform: "uppercase" }}>
-              Fakultas Pertanian • Institut Pertanian Stiper Yogyakarta
-            </div>
-            <h1 style={{ fontSize: "1.2rem", fontWeight: 800, margin: "0.15rem 0 0", color: "#0f172a" }}>
-              BUKTI PENDAFTARAN SEMESTER PENDEK (SP)
-            </h1>
-          </div>
-          <div
+      {/* Ringkasan Khusus Layar HP */}
+      <div className="card mobile-screen-summary sp-bukti-mobile-card">
+        <div className="sp-bukti-mobile-head">
+          <Image src="/logo-instiper.png" alt="Logo INSTIPER" width={50} height={46} priority />
+          <div className="sp-bukti-faculty">Fakultas Pertanian • INSTIPER Yogyakarta</div>
+          <h2 className="sp-bukti-mobile-title">Bukti Pendaftaran SP</h2>
+          <span
+            className="sp-bukti-status-badge"
             style={{
-              padding: "5px 12px",
-              borderRadius: 6,
-              fontSize: "0.75rem",
-              fontWeight: 800,
-              border: `1.5px solid ${pendaftaran.sudah_bayar ? "#16a34a" : "#d97706"}`,
-              color: pendaftaran.sudah_bayar ? "#166534" : "#b45309",
-              backgroundColor: pendaftaran.sudah_bayar ? "#f0fdf4" : "#fffbeb",
-              whiteSpace: "nowrap",
+              borderColor: statusColor.border,
+              color: statusColor.color,
+              backgroundColor: statusColor.bg,
             }}
           >
-            {pendaftaran.sudah_bayar ? "STATUS: SUDAH BAYAR" : "STATUS: BELUM BAYAR"}
-          </div>
+            {statusColor.label}
+          </span>
         </div>
 
-        {/* Info Mahasiswa */}
         <div className="sp-bukti-info-grid">
-          <div>
-            <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>NIM:</span>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">NIM</span>
             <strong>{mahasiswa.nim}</strong>
           </div>
-          <div>
-            <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>Kelas:</span>
-            <strong>{mahasiswa.kelas || "-"}</strong>
-          </div>
-          <div>
-            <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>Nama:</span>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Nama</span>
             <strong>{mahasiswa.nama}</strong>
           </div>
-          <div>
-            <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>Waktu Daftar:</span>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Kelas</span>
+            <strong>{mahasiswa.kelas || "-"}</strong>
+          </div>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Waktu Daftar</span>
             <span suppressHydrationWarning>{waktuDaftarWib}</span>
           </div>
-          <div>
-            <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>Total Beban:</span>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Total Beban</span>
             <strong>{pendaftaran.total_sks} SKS</strong>
           </div>
           {pendaftaran.sudah_bayar && pendaftaran.paid_at && (
-            <div>
-              <span style={{ color: "#64748b", display: "inline-block", width: 115 }}>Terverifikasi:</span>
+            <div className="sp-bukti-info-row">
+              <span className="sp-bukti-info-label">Terverifikasi</span>
               <span>{formatWaktuDaftarWib(pendaftaran.paid_at)}</span>
             </div>
           )}
         </div>
 
-        {/* Tabel Matkul */}
-        <div style={{ marginBottom: "1rem", overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", textAlign: "left" }}>
+        <div className="sp-bukti-mobile-courses">
+          <div className="sp-bukti-mobile-section-title">
+            Mata Kuliah Diambil ({pendaftaran.pilihan.length})
+          </div>
+          {pendaftaran.pilihan.map((item, idx) => (
+            <div key={item.id} className="sp-bukti-course-item">
+              <div className="sp-bukti-course-top">
+                <span className="sp-bukti-course-name">
+                  {idx + 1}. {item.nama}
+                </span>
+                <span className="sp-bukti-course-sks">{item.sks} SKS</span>
+              </div>
+              <div className="sp-bukti-course-meta">
+                {item.kode_mk ? <span>{item.kode_mk} • </span> : null}
+                <span>Kelas {item.kelas}</span>
+              </div>
+              <div className="sp-bukti-course-sched">
+                Jadwal: {formatJadwalText(item.jadwal)}
+              </div>
+            </div>
+          ))}
+          <div className="sp-bukti-total-row">
+            <span>TOTAL SKS</span>
+            <strong>{pendaftaran.total_sks} SKS</strong>
+          </div>
+        </div>
+
+        {!pendaftaran.sudah_bayar && (
+          <div className="sp-bukti-pay-note">
+            <strong>Catatan:</strong> Selesaikan pembayaran SP sesuai total SKS agar status berubah menjadi Sudah Bayar.
+          </div>
+        )}
+
+        <div className="sp-bukti-mobile-qr">
+          <div className="sp-bukti-qr-box">
+            <QrCode value={qrLink} size={100} />
+          </div>
+          <span>Pindai untuk cek status SP</span>
+        </div>
+      </div>
+
+      {/* Lembar Formal A4 (Desktop & Cetak PDF dari HP maupun Desktop) */}
+      <div className="card desktop-formal-preview print-formal-sheet sp-bukti-sheet">
+        <div className="sp-bukti-kop">
+          <Image src="/logo-instiper.png" alt="Logo INSTIPER" width={60} height={60} priority />
+          <div className="sp-bukti-kop-text">
+            <div className="sp-bukti-faculty">
+              Fakultas Pertanian • Institut Pertanian Stiper Yogyakarta
+            </div>
+            <h1 className="sp-bukti-title">BUKTI PENDAFTARAN SEMESTER PENDEK (SP)</h1>
+          </div>
+          <div
+            className="sp-bukti-status-badge"
+            style={{
+              borderColor: statusColor.border,
+              color: statusColor.color,
+              backgroundColor: statusColor.bg,
+            }}
+          >
+            {statusColor.label}
+          </div>
+        </div>
+
+        <div className="sp-bukti-info-grid student-info-grid">
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">NIM:</span>
+            <strong>{mahasiswa.nim}</strong>
+          </div>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Kelas:</span>
+            <strong>{mahasiswa.kelas || "-"}</strong>
+          </div>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Nama:</span>
+            <strong>{mahasiswa.nama}</strong>
+          </div>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Waktu Daftar:</span>
+            <span suppressHydrationWarning>{waktuDaftarWib}</span>
+          </div>
+          <div className="sp-bukti-info-row">
+            <span className="sp-bukti-info-label">Total Beban:</span>
+            <strong>{pendaftaran.total_sks} SKS</strong>
+          </div>
+          {pendaftaran.sudah_bayar && pendaftaran.paid_at && (
+            <div className="sp-bukti-info-row">
+              <span className="sp-bukti-info-label">Terverifikasi:</span>
+              <span>{formatWaktuDaftarWib(pendaftaran.paid_at)}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="sp-bukti-table-wrap">
+          <table className="sp-bukti-table">
             <thead>
-              <tr style={{ backgroundColor: "#f1f5f9", borderBottom: "1.5px solid #cbd5e1" }}>
-                <th style={{ padding: "7px 8px", width: 32, textAlign: "center" }}>No</th>
-                <th style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>Kode MK</th>
-                <th style={{ padding: "7px 8px" }}>Mata Kuliah</th>
-                <th style={{ padding: "7px 10px", textAlign: "center", whiteSpace: "nowrap" }}>Kelas</th>
-                <th style={{ padding: "7px 8px", textAlign: "center", whiteSpace: "nowrap" }}>SKS</th>
-                <th style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>Jadwal &amp; Ruang</th>
+              <tr>
+                <th style={{ width: 32, textAlign: "center" }}>No</th>
+                <th style={{ whiteSpace: "nowrap" }}>Kode MK</th>
+                <th>Mata Kuliah</th>
+                <th style={{ textAlign: "center", whiteSpace: "nowrap" }}>Kelas</th>
+                <th style={{ textAlign: "center", whiteSpace: "nowrap" }}>SKS</th>
+                <th style={{ whiteSpace: "nowrap" }}>Jadwal &amp; Ruang</th>
               </tr>
             </thead>
             <tbody>
               {pendaftaran.pilihan.map((item, idx) => (
-                <tr key={item.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                  <td style={{ padding: "6px 8px", textAlign: "center" }}>{idx + 1}</td>
-                  <td style={{ padding: "6px 8px", fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
+                <tr key={item.id}>
+                  <td style={{ textAlign: "center" }}>{idx + 1}</td>
+                  <td style={{ fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
                     {item.kode_mk || "-"}
                   </td>
-                  <td style={{ padding: "6px 8px", fontWeight: 700 }}>{item.nama}</td>
-                  <td style={{ padding: "6px 10px", textAlign: "center", fontWeight: 700, whiteSpace: "nowrap" }}>
+                  <td style={{ fontWeight: 700 }}>{item.nama}</td>
+                  <td style={{ textAlign: "center", fontWeight: 700, whiteSpace: "nowrap" }}>
                     {item.kelas}
                   </td>
-                  <td style={{ padding: "6px 8px", textAlign: "center", fontWeight: 700 }}>{item.sks}</td>
-                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
-                    {item.jadwal && item.jadwal.length > 0
-                      ? item.jadwal
-                          .map(
-                            (j) =>
-                              `${j.hari}, ${formatJam(j.jam_mulai)}-${formatJam(j.jam_selesai)}${j.ruang ? ` (${j.ruang})` : ""}`
-                          )
-                          .join("; ")
-                      : "-"}
-                  </td>
+                  <td style={{ textAlign: "center", fontWeight: 700 }}>{item.sks}</td>
+                  <td>{formatJadwalText(item.jadwal)}</td>
                 </tr>
               ))}
-              <tr style={{ backgroundColor: "#f8fafc", borderTop: "1.5px solid #94a3b8", fontWeight: 800 }}>
-                <td colSpan={4} style={{ padding: "7px 10px", textAlign: "right" }}>
+              <tr className="sp-bukti-table-total">
+                <td colSpan={4} style={{ textAlign: "right" }}>
                   TOTAL SKS DIAMBIL
                 </td>
-                <td style={{ padding: "7px 8px", textAlign: "center" }}>{pendaftaran.total_sks}</td>
-                <td style={{ padding: "7px 8px" }} />
+                <td style={{ textAlign: "center" }}>{pendaftaran.total_sks}</td>
+                <td />
               </tr>
             </tbody>
           </table>
         </div>
 
-        {/* Catatan Pembayaran */}
         {!pendaftaran.sudah_bayar && (
-          <div
-            style={{
-              padding: "0.65rem 0.85rem",
-              borderRadius: 6,
-              backgroundColor: "#fffbeb",
-              border: "1px solid #fcd34d",
-              fontSize: "0.78rem",
-              color: "#78350f",
-              marginBottom: "1rem",
-            }}
-          >
+          <div className="sp-bukti-pay-note">
             <strong>Catatan Pembayaran:</strong> Silakan selesaikan pembayaran biaya Semester Pendek sesuai total SKS di atas agar status kepesertaan Anda ditandai lunas oleh admin dan masuk daftar resmi peserta SP.
           </div>
         )}
 
-        {/* QR Code + Tanda Tangan */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-end",
-            gap: "1rem",
-            marginTop: "1rem",
-            pageBreakInside: "avoid",
-          }}
-        >
+        <div className="sp-bukti-footer">
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <div style={{ padding: 4, border: "1px solid #cbd5e1", borderRadius: 4, backgroundColor: "#ffffff" }}>
-              <QrCode
-                value={
-                  qrUrl ||
-                  `${typeof window !== "undefined" ? window.location.origin : ""}/sp/bukti?nim=${encodeURIComponent(mahasiswa.nim)}&scan=1`
-                }
-                size={105}
-              />
+            <div className="sp-bukti-qr-box">
+              <QrCode value={qrLink} size={105} />
             </div>
-            <span style={{ fontSize: "0.65rem", color: "#64748b", marginTop: 4 }}>Pindai untuk cek status SP</span>
+            <span style={{ fontSize: "0.65rem", color: "#64748b", marginTop: 4 }}>
+              Pindai untuk cek status SP
+            </span>
           </div>
 
           <div style={{ width: 220, fontSize: "0.82rem" }}>
-            <p style={{ margin: 0 }}>
-              Yogyakarta, {new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
-            </p>
+            <p style={{ margin: 0 }}>Yogyakarta, {tanggalCetak}</p>
             <p style={{ margin: "2px 0 0" }}>Mahasiswa Bersangkutan,</p>
             <div style={{ height: 55 }} />
             <p style={{ margin: 0 }}>
