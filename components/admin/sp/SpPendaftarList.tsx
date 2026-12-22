@@ -5,31 +5,62 @@ import * as XLSX from "xlsx";
 import { formatWIBDateTime } from "@/lib/admin-adapter";
 import { AdminModal, AdminModalState } from "@/components/admin/AdminModal";
 import { SpEditPilihanModal } from "./SpEditPilihanModal";
+import { SpPendaftarFormModal, type SpPendaftarFormMode } from "./SpPendaftarFormModal";
+import type { MasterStudentItem } from "@/lib/types";
 import type { SpOffering, SpPendaftarItem } from "@/lib/sp-types";
 
 interface SpPendaftarListProps {
   pendaftar: SpPendaftarItem[];
   offerings: SpOffering[];
+  masterStudents: MasterStudentItem[];
   minSks: number;
   maxSks: number;
   onToggleBayar: (nim: string, nextPaid: boolean) => Promise<void>;
-  onUpdatePilihan: (nim: string, offeringIds: number[], allowOverQuota: boolean) => Promise<void>;
+  onSaveEditPendaftar: (payload: {
+    nim: string;
+    nama: string;
+    kelas: string;
+    sudahBayar: boolean;
+    paymentNote: string;
+  }) => Promise<void>;
+  onManualEnroll: (payload: {
+    nim: string;
+    namaBaru: string;
+    kelasBaru: string;
+    offeringIds: number[];
+    sudahBayar: boolean;
+    paymentNote: string;
+    allowOverQuota: boolean;
+    allowOverSks: boolean;
+  }) => Promise<void>;
+  onUpdatePilihan: (
+    nim: string,
+    offeringIds: number[],
+    allowOverQuota: boolean,
+    allowOverSks: boolean
+  ) => Promise<void>;
   onBatalDaftar: (nim: string) => Promise<void>;
 }
 
 export function SpPendaftarList({
   pendaftar,
   offerings,
+  masterStudents,
   minSks,
   maxSks,
   onToggleBayar,
+  onSaveEditPendaftar,
+  onManualEnroll,
   onUpdatePilihan,
   onBatalDaftar,
 }: SpPendaftarListProps) {
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState<"all" | "paid" | "unpaid">("all");
   const [togglingNim, setTogglingNim] = useState<string | null>(null);
-  const [editingStudent, setEditingStudent] = useState<SpPendaftarItem | null>(null);
+  const [editingChoicesStudent, setEditingChoicesStudent] = useState<SpPendaftarItem | null>(null);
+  const [formMode, setFormMode] = useState<SpPendaftarFormMode>("edit");
+  const [formStudent, setFormStudent] = useState<SpPendaftarItem | null>(null);
+  const [showFormModal, setShowFormModal] = useState(false);
   const [modal, setModal] = useState<AdminModalState>({
     isOpen: false,
     type: "info",
@@ -46,7 +77,8 @@ export function SpPendaftarList({
       const matchSearch =
         !q ||
         item.nim.toLowerCase().includes(q) ||
-        item.nama.toLowerCase().includes(q);
+        item.nama.toLowerCase().includes(q) ||
+        item.kelas.toLowerCase().includes(q);
       const matchPay =
         paymentFilter === "all" ||
         (paymentFilter === "paid" && item.sudah_bayar) ||
@@ -91,6 +123,7 @@ export function SpPendaftarList({
           "SKS Matkul": opt.sks,
           "Total SKS Mahasiswa": p.total_sks,
           "Status Bayar": "Sudah Bayar",
+          "Catatan Pembayaran": p.payment_note || "-",
           "Waktu Daftar": formatWIBDateTime(p.registered_at).full,
           "Waktu Verifikasi Bayar": p.paid_at ? formatWIBDateTime(p.paid_at).full : "-",
         });
@@ -125,9 +158,22 @@ export function SpPendaftarList({
           </p>
         </div>
 
-        <button type="button" className="btn btn-primary" onClick={handleExportPaidOnly}>
-          Ekspor Excel SP (Sudah Bayar: {paidCount})
-        </button>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setFormMode("manual_enroll");
+              setFormStudent(null);
+              setShowFormModal(true);
+            }}
+          >
+            + Daftarkan Mahasiswa
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleExportPaidOnly}>
+            Ekspor Excel SP (Sudah Bayar: {paidCount})
+          </button>
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" }}>
@@ -135,7 +181,7 @@ export function SpPendaftarList({
           type="text"
           className="form-control"
           style={{ flex: 1, minWidth: 220 }}
-          placeholder="Cari NIM atau Nama Mahasiswa..."
+          placeholder="Cari NIM, Nama, atau Kelas Mahasiswa..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -161,7 +207,7 @@ export function SpPendaftarList({
               <th style={{ padding: "8px", textAlign: "center", whiteSpace: "nowrap" }}>Total SKS</th>
               <th style={{ padding: "8px", textAlign: "center", whiteSpace: "nowrap" }}>Status Pembayaran</th>
               <th style={{ padding: "8px", whiteSpace: "nowrap" }}>Waktu Daftar</th>
-              <th style={{ padding: "8px", textAlign: "center", width: 150 }}>Aksi</th>
+              <th style={{ padding: "8px", textAlign: "center", width: 160 }}>Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -217,6 +263,11 @@ export function SpPendaftarList({
                         >
                           {item.sudah_bayar ? "Sudah Bayar" : "Belum Bayar"}
                         </span>
+                        {item.payment_note ? (
+                          <span style={{ fontSize: "0.71rem", color: "var(--text-muted)", maxWidth: 165 }}>
+                            {item.payment_note}
+                          </span>
+                        ) : null}
                         <button
                           type="button"
                           className={`btn btn-sm ${item.sudah_bayar ? "btn-secondary" : "btn-primary"}`}
@@ -240,15 +291,27 @@ export function SpPendaftarList({
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
-                          style={{ fontSize: "0.74rem" }}
-                          onClick={() => setEditingStudent(item)}
+                          style={{ fontSize: "0.73rem" }}
+                          onClick={() => {
+                            setFormMode("edit");
+                            setFormStudent(item);
+                            setShowFormModal(true);
+                          }}
+                        >
+                          Edit Data &amp; Bayar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          style={{ fontSize: "0.73rem" }}
+                          onClick={() => setEditingChoicesStudent(item)}
                         >
                           Ubah Matkul
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-outline-danger"
-                          style={{ fontSize: "0.74rem" }}
+                          style={{ fontSize: "0.73rem" }}
                           onClick={() =>
                             setModal({
                               isOpen: true,
@@ -278,13 +341,26 @@ export function SpPendaftarList({
       <AdminModal modal={modal} onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))} />
 
       <SpEditPilihanModal
-        isOpen={Boolean(editingStudent)}
-        student={editingStudent}
+        isOpen={Boolean(editingChoicesStudent)}
+        student={editingChoicesStudent}
         offerings={offerings}
         minSks={minSks}
         maxSks={maxSks}
-        onClose={() => setEditingStudent(null)}
+        onClose={() => setEditingChoicesStudent(null)}
         onSave={onUpdatePilihan}
+      />
+
+      <SpPendaftarFormModal
+        isOpen={showFormModal}
+        mode={formMode}
+        student={formStudent}
+        masterStudents={masterStudents}
+        offerings={offerings}
+        minSks={minSks}
+        maxSks={maxSks}
+        onClose={() => setShowFormModal(false)}
+        onSaveEdit={onSaveEditPendaftar}
+        onManualEnroll={onManualEnroll}
       />
     </div>
   );

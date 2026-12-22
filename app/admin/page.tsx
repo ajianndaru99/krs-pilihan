@@ -40,8 +40,7 @@ import { EmailMonitorPanel } from "@/components/admin/EmailMonitorPanel";
 import { AdminModal, AdminModalState, AdminModalType } from "@/components/admin/AdminModal";
 import { PortalSettingsModal } from "@/components/admin/PortalSettingsModal";
 import { SpAdminSection, SpAdminTab } from "@/components/admin/sp/SpAdminSection";
-import { normalizeSpAdminStatus } from "@/lib/sp-adapter";
-import type { SpAdminStatus } from "@/lib/sp-types";
+import { useSpAdminData } from "@/lib/use-sp-admin";
 
 // Interval 25 detik — cukup fresh untuk monitoring hari H tanpa membebani DB
 const ADMIN_POLL_INTERVAL_MS = 25000;
@@ -85,10 +84,16 @@ export default function AdminPage() {
 
   // Data Dashboard
   const [activeTab, setActiveTab] = useState<AdminTab>("sp_portal");
+  const isSpMode =
+    activeTab === "sp_portal" ||
+    activeTab === "sp_offerings" ||
+    activeTab === "sp_pendaftar" ||
+    activeTab === "sp_usulan";
+  const spAdminData = useSpAdminData(Boolean(sessionUser), isSpMode, activeTab);
+  const { spStatus, refreshSpAll } = spAdminData;
+
   const [portalOpen, setPortalOpen] = useState(false);
   const [status, setStatus] = useState<AdminSystemStatus | null>(null);
-  const [spStatus, setSpStatus] = useState<SpAdminStatus | null>(null);
-  const [spRefreshSignal, setSpRefreshSignal] = useState(0);
   const [offerings, setOfferings] = useState<Offering[]>([]);
   const [pendaftar, setPendaftar] = useState<PendaftarStudentItem[]>([]);
   const [students, setStudents] = useState<MasterStudentItem[]>([]);
@@ -173,7 +178,6 @@ export default function AdminPage() {
         compRes,
         logRes,
         erRes,
-        spStRes,
       ] = await Promise.all([
         supabase.rpc("admin_status"),
         supabase.rpc("admin_list_offerings"),
@@ -182,13 +186,7 @@ export default function AdminPage() {
         supabase.rpc("admin_list_complaints").then((r) => r, () => ({ data: null, error: null })),
         supabase.rpc("admin_list_logs", { p_limit: 50 }).then((r) => r, () => ({ data: null, error: null })),
         supabase.rpc("admin_ringkasan_email").then((r) => r, () => ({ data: null, error: null })),
-        supabase.rpc("admin_sp_status").then((r) => r, () => ({ data: null, error: null })),
       ]);
-
-      const normalizedSp = normalizeSpAdminStatus(spStRes?.data);
-      if (normalizedSp) {
-        setSpStatus(normalizedSp);
-      }
 
       // 1. Status sistem
       const normalizedStatus = normalizeAdminStatus(stRes.data);
@@ -404,12 +402,6 @@ export default function AdminPage() {
     setSessionUser(null);
   };
 
-  const isSpMode =
-    activeTab === "sp_portal" ||
-    activeTab === "sp_offerings" ||
-    activeTab === "sp_pendaftar" ||
-    activeTab === "sp_usulan";
-
   // Handler Toggle Portal (otomatis menyesuaikan mode SP atau KRS Pilihan)
   const handleTogglePortal = () => {
     if (isSpMode) {
@@ -428,8 +420,7 @@ export default function AdminPage() {
             showAdminPopup("danger", "Gagal Mengubah Portal SP", errMsg);
             return;
           }
-          setSpRefreshSignal((n) => n + 1);
-          await loadAdminData(true);
+          await refreshSpAll(true);
           showAdminPopup(
             "success",
             "Status Portal SP Diperbarui",
@@ -1184,7 +1175,7 @@ export default function AdminPage() {
         onRefresh={() => {
           loadStaticData();
           loadAdminData();
-          if (isSpMode) setSpRefreshSignal((n) => n + 1);
+          void refreshSpAll(false);
         }}
         onSapuSesi={handleSapuSesi}
         onAturJadwal={() => {
@@ -1194,7 +1185,7 @@ export default function AdminPage() {
             setShowPortalSettingsModal(true);
           }
         }}
-        isRefreshing={isRefreshing}
+        isRefreshing={isRefreshing || (isSpMode && spAdminData.spLoading)}
         lastSyncTime={lastSyncTime}
       />
 
@@ -1398,8 +1389,9 @@ export default function AdminPage() {
           {isSpMode && (
             <SpAdminSection
               tab={activeTab as SpAdminTab}
-              refreshSignal={spRefreshSignal}
-              onStatusUpdated={setSpStatus}
+              spData={spAdminData}
+              masterStudents={students}
+              onMasterStudentChanged={loadStaticData}
               showPopup={showAdminPopup}
             />
           )}

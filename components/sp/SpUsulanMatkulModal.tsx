@@ -179,13 +179,20 @@ export function SpUsulanMatkulModal({
             </div>
           )}
 
-          <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", flexWrap: "wrap", marginTop: "0.25rem" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: "0.6rem",
+              marginTop: "0.25rem",
+            }}
+          >
             <button
               type="button"
               className="btn btn-secondary"
               onClick={onClose}
               disabled={isSubmitting}
-              style={{ flex: "1 1 110px" }}
+              style={{ width: "100%", fontWeight: 700 }}
             >
               Batal
             </button>
@@ -193,9 +200,9 @@ export function SpUsulanMatkulModal({
               type="submit"
               className="btn btn-primary"
               disabled={isSubmitting || namaMatkul.trim().length < 3}
-              style={{ flex: "2 1 160px", fontWeight: 700 }}
+              style={{ width: "100%", fontWeight: 700 }}
             >
-              {isSubmitting ? "Mengirim..." : "Kirim Usulan"}
+              {isSubmitting ? "Mengirim..." : "Kirim"}
             </button>
           </div>
         </form>

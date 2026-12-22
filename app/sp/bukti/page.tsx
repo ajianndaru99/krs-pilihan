@@ -26,6 +26,30 @@ function formatJadwalText(
     .join("; ");
 }
 
+interface SpBuktiActionButtonsProps {
+  onPrint: () => void;
+  onBackHome: () => void;
+  onRefresh: () => void;
+}
+
+function SpBuktiActionButtons({ onPrint, onBackHome, onRefresh }: SpBuktiActionButtonsProps) {
+  return (
+    <div className="no-print sp-bukti-inline-actions">
+      <button type="button" className="btn btn-primary sp-bukti-action-print" onClick={onPrint}>
+        Cetak / Simpan PDF
+      </button>
+      <div className="sp-bukti-action-row">
+        <button type="button" className="btn btn-secondary" onClick={onBackHome}>
+          Kembali ke Beranda
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={onRefresh}>
+          Refresh
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function SpBuktiPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -34,6 +58,14 @@ export default function SpBuktiPage() {
   const [showLookupInput, setShowLookupInput] = useState(false);
   const [searchNim, setSearchNim] = useState("");
   const [qrUrl, setQrUrl] = useState("");
+  const [isScanMode, setIsScanMode] = useState(false);
+
+  const handleBackToHomepage = useCallback(() => {
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("sp_nim");
+    }
+    router.replace("/");
+  }, [router]);
 
   const fetchBukti = useCallback(async (targetNim: string) => {
     setLoading(true);
@@ -71,6 +103,9 @@ export default function SpBuktiPage() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const urlNim = params.get("nim");
+    const scanned = params.get("scan") === "1" || params.get("verified") === "1";
+    setIsScanMode(scanned);
+
     const savedNim = sessionStorage.getItem("sp_nim") || localStorage.getItem("sp_saved_nim");
     const targetNim = (urlNim || savedNim || "").trim();
 
@@ -94,7 +129,17 @@ export default function SpBuktiPage() {
 
   if (showLookupInput || !data?.mahasiswa || !data.pendaftaran) {
     return (
-      <div className="container" style={{ maxWidth: 480, marginTop: "3.5rem", padding: "0 1rem" }}>
+      <div className="container" style={{ maxWidth: 480, marginTop: "3rem", padding: "0 1rem" }}>
+        {isScanMode && (
+          <div className="sp-scan-banner sp-scan-banner-invalid">
+            <div className="sp-scan-banner-title">Dokumen Tidak Terdaftar di Server</div>
+            <div className="sp-scan-banner-desc">
+              Hasil pindai QR tidak menemukan pendaftaran Semester Pendek aktif untuk NIM{" "}
+              <strong>{searchNim || "-"}</strong>. Pendaftaran mungkin belum dilakukan atau telah dibatalkan admin.
+            </div>
+          </div>
+        )}
+
         <div className="card" style={{ textAlign: "center", padding: "2rem 1.75rem" }}>
           <Image
             src="/logo-instiper.png"
@@ -108,7 +153,7 @@ export default function SpBuktiPage() {
             Cek Bukti Pendaftaran SP
           </h2>
           <p style={{ fontSize: "0.84rem", color: "var(--text-muted)", marginBottom: "1.25rem" }}>
-            Masukkan NIM Anda untuk melihat atau mencetak bukti pendaftaran SP.
+            Masukkan NIM Anda untuk melihat atau mencetak PDF bukti pendaftaran SP.
           </p>
 
           {errorMessage && (
@@ -135,8 +180,8 @@ export default function SpBuktiPage() {
             <button type="submit" className="btn btn-primary" disabled={!searchNim.trim()}>
               Cari Bukti SP
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => router.push("/sp")}>
-              Kembali ke Portal SP
+            <button type="button" className="btn btn-secondary" onClick={handleBackToHomepage}>
+              Kembali ke Beranda
             </button>
           </form>
         </div>
@@ -160,28 +205,30 @@ export default function SpBuktiPage() {
 
   return (
     <div className="container sp-bukti-page">
-      {/* Toolbar Aksi (Non-cetak) */}
-      <div className="no-print sp-bukti-toolbar">
-        <button type="button" className="btn btn-secondary sp-bukti-btn-back" onClick={() => router.push("/sp")}>
-          Kembali ke Portal SP
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary sp-bukti-btn-refresh"
-          onClick={() => void fetchBukti(mahasiswa.nim)}
+      {/* Banner Hasil Verifikasi Real-Time saat QR Dipindai Kamera/Petugas */}
+      {isScanMode && (
+        <div
+          className={`no-print sp-scan-banner ${
+            pendaftaran.sudah_bayar ? "sp-scan-banner-paid" : "sp-scan-banner-unpaid"
+          }`}
         >
-          Muat Ulang Data
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary sp-bukti-btn-print"
-          onClick={() => window.print()}
-        >
-          Cetak / Simpan PDF
-        </button>
-      </div>
+          <div className="sp-scan-banner-title">
+            {pendaftaran.sudah_bayar
+              ? "Dokumen SP Terverifikasi Asli & Lunas"
+              : "Dokumen SP Terdaftar (Pembayaran Belum Diverifikasi)"}
+          </div>
+          <div className="sp-scan-banner-desc">
+            Data resmi server FAPERTA INSTIPER untuk <strong>{mahasiswa.nama}</strong> ({mahasiswa.nim}) •{" "}
+            <strong>{pendaftaran.total_sks} SKS</strong> (
+            {pendaftaran.sudah_bayar && pendaftaran.paid_at
+              ? `Lunas: ${formatWaktuDaftarWib(pendaftaran.paid_at)}`
+              : "Status di sistem admin masih Belum Bayar"}
+            ).
+          </div>
+        </div>
+      )}
 
-      {/* Ringkasan Khusus Layar HP */}
+      {/* Ringkasan Khusus Layar HP (Tanpa Barcode di Layar; Tombol Tepat di Bawah Total Beban SKS) */}
       <div className="card mobile-screen-summary sp-bukti-mobile-card">
         <div className="sp-bukti-mobile-head">
           <Image src="/logo-instiper.png" alt="Logo INSTIPER" width={50} height={46} priority />
@@ -228,9 +275,15 @@ export default function SpBuktiPage() {
           )}
         </div>
 
+        <SpBuktiActionButtons
+          onPrint={() => window.print()}
+          onBackHome={handleBackToHomepage}
+          onRefresh={() => void fetchBukti(mahasiswa.nim)}
+        />
+
         <div className="sp-bukti-mobile-courses">
           <div className="sp-bukti-mobile-section-title">
-            Mata Kuliah Diambil ({pendaftaran.pilihan.length})
+            Rincian Mata Kuliah &amp; SKS Diambil ({pendaftaran.pilihan.length})
           </div>
           {pendaftaran.pilihan.map((item, idx) => (
             <div key={item.id} className="sp-bukti-course-item">
@@ -256,20 +309,13 @@ export default function SpBuktiPage() {
         </div>
 
         {!pendaftaran.sudah_bayar && (
-          <div className="sp-bukti-pay-note">
+          <div className="sp-bukti-pay-note" style={{ marginBottom: 0 }}>
             <strong>Catatan:</strong> Selesaikan pembayaran SP sesuai total SKS agar status berubah menjadi Sudah Bayar.
           </div>
         )}
-
-        <div className="sp-bukti-mobile-qr">
-          <div className="sp-bukti-qr-box">
-            <QrCode value={qrLink} size={100} />
-          </div>
-          <span>Pindai untuk cek status SP</span>
-        </div>
       </div>
 
-      {/* Lembar Formal A4 (Desktop & Cetak PDF dari HP maupun Desktop) */}
+      {/* Lembar Formal A4 (Layar Desktop & Cetak PDF dari HP maupun Desktop) */}
       <div className="card desktop-formal-preview print-formal-sheet sp-bukti-sheet">
         <div className="sp-bukti-kop">
           <Image src="/logo-instiper.png" alt="Logo INSTIPER" width={60} height={60} priority />
@@ -320,6 +366,12 @@ export default function SpBuktiPage() {
           )}
         </div>
 
+        <SpBuktiActionButtons
+          onPrint={() => window.print()}
+          onBackHome={handleBackToHomepage}
+          onRefresh={() => void fetchBukti(mahasiswa.nim)}
+        />
+
         <div className="sp-bukti-table-wrap">
           <table className="sp-bukti-table">
             <thead>
@@ -364,13 +416,14 @@ export default function SpBuktiPage() {
           </div>
         )}
 
-        <div className="sp-bukti-footer">
+        {/* Barcode / QR Code & Tanda Tangan HANYA tampil saat Cetak / Simpan PDF */}
+        <div className="sp-bukti-footer sp-print-only-footer">
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
             <div className="sp-bukti-qr-box">
-              <QrCode value={qrLink} size={105} />
+              <QrCode value={qrLink} size={118} />
             </div>
-            <span style={{ fontSize: "0.65rem", color: "#64748b", marginTop: 4 }}>
-              Pindai untuk cek status SP
+            <span style={{ fontSize: "0.66rem", color: "#475569", marginTop: 4, fontWeight: 600 }}>
+              Pindai QR untuk verifikasi SP
             </span>
           </div>
 

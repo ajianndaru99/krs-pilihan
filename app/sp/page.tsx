@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { callRpcResilient, formatFriendlySystemError } from "@/lib/rpc-resilient";
@@ -11,9 +11,28 @@ import { SpCheckNimCard } from "@/components/sp/SpCheckNimCard";
 import { SpOfferingSelector } from "@/components/sp/SpOfferingSelector";
 import { SpUsulanMatkulModal } from "@/components/sp/SpUsulanMatkulModal";
 import type { ModalDetailItem, ModalDialogState } from "@/lib/types";
-import type { SpBuktiResponse, SpOffering, SpPortalStatus, SpStudentCheckResponse } from "@/lib/sp-types";
+import type {
+  SpBuktiResponse,
+  SpOffering,
+  SpPortalStatus,
+  SpStudentCheckResponse,
+  SpStudentUsulanItem,
+} from "@/lib/sp-types";
 
 const SP_QUOTA_REFRESH_MIN_MS = 10000;
+
+function buildUsulanDetails(items: SpStudentUsulanItem[]): ModalDetailItem[] {
+  return items.map((u) => ({
+    label:
+      u.status === "approved"
+        ? `DISETUJUI ADMIN • ${u.sks_usulan} SKS`
+        : u.status === "rejected"
+          ? `DITOLAK ADMIN • ${u.sks_usulan} SKS`
+          : `MENUNGGU ACC ADMIN • ${u.sks_usulan} SKS`,
+    value: u.nama_matkul,
+    subValue: u.catatan_admin ? `Catatan Admin: ${u.catatan_admin}` : undefined,
+  }));
+}
 
 export default function SemesterPendekPage() {
   const router = useRouter();
@@ -96,6 +115,142 @@ export default function SemesterPendekPage() {
   const minSks = portalStatus?.min_sks ?? studentInfo?.min_sks ?? 1;
   const maxSks = portalStatus?.max_sks ?? studentInfo?.max_sks ?? 6;
 
+  const usulanList = useMemo(() => studentInfo?.usulan_saya ?? [], [studentInfo?.usulan_saya]);
+  const hasPendingUsulan = useMemo(
+    () =>
+      Boolean(studentInfo?.has_pending_usulan) ||
+      usulanList.some((u) => u.status === "pending"),
+    [studentInfo?.has_pending_usulan, usulanList]
+  );
+  const approvedCourseNames = useMemo(
+    () => usulanList.filter((u) => u.status === "approved").map((u) => u.nama_matkul),
+    [usulanList]
+  );
+
+  const openSelectionScreen = useCallback(
+    async (targetNim: string): Promise<boolean> => {
+      const { data, error } = await callRpcResilient<unknown>(
+        "sp_list_offerings",
+        { p_nim: targetNim },
+        { maxRetries: 2, baseDelayMs: 500, timeoutMs: 9000 }
+      );
+      if (error) {
+        showPopup("danger", "Gagal Memuat Mata Kuliah", formatFriendlySystemError(error, "Gagal terhubung ke server."));
+        return false;
+      }
+      const resObj = data as { ok?: boolean; error?: string } | null;
+      if (resObj && resObj.ok === false) {
+        showPopup("warning", "Tidak Dapat Membuka Pilihan", resObj.error || "Portal SP belum dibuka.");
+        return false;
+      }
+      lastQuotaRefreshAtRef.current = Date.now();
+      setOfferings(parseSpOfferingsData(data));
+      setSelectedIds([]);
+      setPhase("select");
+      return true;
+    },
+    [showPopup]
+  );
+
+  const evaluateNimAndRoute = useCallback(
+    async (cleanNim: string) => {
+      setLoading(true);
+      try {
+        const { data, error } = await callRpcResilient<SpStudentCheckResponse>(
+          "sp_cek_nim",
+          { p_nim: cleanNim },
+          { maxRetries: 2, baseDelayMs: 500, timeoutMs: 9000 }
+        );
+        if (error) {
+          showPopup("danger", "Gagal Memeriksa NIM", formatFriendlySystemError(error, "Koneksi bermasalah."));
+          return;
+        }
+        if (!data?.ok) {
+          showPopup("danger", "NIM Tidak Ditemukan", data?.error || "NIM tidak terdaftar di data mahasiswa.");
+          return;
+        }
+
+        setStudentInfo(data);
+        if (data.sudah_daftar) {
+          setPhase("login");
+          return;
+        }
+
+        const myUsulan = data.usulan_saya ?? [];
+        const stillPending =
+          Boolean(data.has_pending_usulan) || myUsulan.some((u) => u.status === "pending");
+
+        if (stillPending) {
+          setPhase("login");
+          showPopup(
+            "warning",
+            "Usulan Mata Kuliah Sedang Pending",
+            "Usulan mata kuliah Anda sedang ditinjau oleh admin. Anda belum dapat menyimpan pilihan KRS SP sampai admin memberikan ACC atau penolakan.",
+            buildUsulanDetails(myUsulan)
+          );
+          return;
+        }
+
+        const approvedItems = myUsulan.filter((u) => u.status === "approved");
+        const rejectedItems = myUsulan.filter((u) => u.status === "rejected");
+
+        // Jika ada usulan yang di-ACC admin dan tidak ada lagi pending: langsung masuk ke pilihan matkul + pop-up info pada NIM ini
+        if (approvedItems.length > 0 && data.portal_open !== false) {
+          const opened = await openSelectionScreen(data.nim || cleanNim);
+          if (opened) {
+            showPopup(
+              "info",
+              "Usulan Mata Kuliah Disetujui Admin",
+              "Mata kuliah yang Anda usulkan telah di-ACC admin dan sudah masuk ke daftar pilihan. Silakan pilih seluruh mata kuliah SP Anda sekaligus sekarang.",
+              buildUsulanDetails(myUsulan)
+            );
+          }
+          return;
+        }
+
+        // Jika tidak ada ACC namun ada usulan yang ditolak admin: tampilkan pop-up info beserta catatan admin
+        if (rejectedItems.length > 0) {
+          setPhase("login");
+          showPopup(
+            "warning",
+            "Informasi Keputusan Usulan Mata Kuliah",
+            "Admin telah meninjau usulan mata kuliah Anda. Silakan periksa catatan admin di bawah sebelum melanjutkan pemilihan mata kuliah.",
+            buildUsulanDetails(rejectedItems)
+          );
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [openSelectionScreen, showPopup]
+  );
+
+  const handleCheckNim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNim = nim.trim();
+    if (!cleanNim) return;
+    await evaluateNimAndRoute(cleanNim);
+  };
+
+  const handleProceedSelect = async () => {
+    const cleanNim = studentInfo?.nim || nim.trim();
+    if (!cleanNim) return;
+    if (hasPendingUsulan) {
+      showPopup(
+        "warning",
+        "Masih Ada Usulan Pending",
+        "Mohon tunggu keputusan ACC atau penolakan admin atas usulan mata kuliah Anda sebelum mengisi pilihan."
+      );
+      return;
+    }
+    setLoading(true);
+    try {
+      await openSelectionScreen(cleanNim);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const verifySavedOnServer = useCallback(
     async (targetNim: string): Promise<boolean> => {
       const { data } = await callRpcResilient<SpBuktiResponse>(
@@ -116,61 +271,6 @@ export default function SemesterPendekPage() {
     [router]
   );
 
-  const handleCheckNim = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanNim = nim.trim();
-    if (!cleanNim) return;
-
-    setLoading(true);
-    try {
-      const { data, error } = await callRpcResilient<SpStudentCheckResponse>(
-        "sp_cek_nim",
-        { p_nim: cleanNim },
-        { maxRetries: 2, baseDelayMs: 500, timeoutMs: 9000 }
-      );
-      if (error) {
-        showPopup("danger", "Gagal Memeriksa NIM", formatFriendlySystemError(error, "Koneksi bermasalah."));
-        return;
-      }
-      if (!data?.ok) {
-        showPopup("danger", "NIM Tidak Ditemukan", data?.error || "NIM tidak terdaftar di data mahasiswa.");
-        return;
-      }
-      setStudentInfo(data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleProceedSelect = async () => {
-    const cleanNim = studentInfo?.nim || nim.trim();
-    if (!cleanNim) return;
-
-    setLoading(true);
-    try {
-      const { data, error } = await callRpcResilient<unknown>(
-        "sp_list_offerings",
-        { p_nim: cleanNim },
-        { maxRetries: 2, baseDelayMs: 500, timeoutMs: 9000 }
-      );
-      if (error) {
-        showPopup("danger", "Gagal Memuat Mata Kuliah", formatFriendlySystemError(error, "Gagal terhubung ke server."));
-        return;
-      }
-      const resObj = data as { ok?: boolean; error?: string } | null;
-      if (resObj && resObj.ok === false) {
-        showPopup("warning", "Tidak Dapat Membuka Pilihan", resObj.error || "Portal SP belum dibuka.");
-        return;
-      }
-      lastQuotaRefreshAtRef.current = Date.now();
-      setOfferings(parseSpOfferingsData(data));
-      setSelectedIds([]);
-      setPhase("select");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleRefreshQuota = async () => {
     const cleanNim = (studentInfo?.nim || nim).trim();
     if (!cleanNim || isRefreshingQuota) return;
@@ -178,7 +278,7 @@ export default function SemesterPendekPage() {
     const elapsed = Date.now() - lastQuotaRefreshAtRef.current;
     if (elapsed < SP_QUOTA_REFRESH_MIN_MS) {
       const waitSec = Math.ceil((SP_QUOTA_REFRESH_MIN_MS - elapsed) / 1000);
-      showPopup("info", "Tunggu Sebentar", `Kuota baru saja diperbarui. Silakan coba lagi dalam ${waitSec} detik.`);
+      showPopup("info", "Tunggu Sebentar", `Data baru saja diperbarui. Coba lagi dalam ${waitSec} detik.`);
       return;
     }
 
@@ -190,7 +290,7 @@ export default function SemesterPendekPage() {
         { maxRetries: 1, baseDelayMs: 500, timeoutMs: 9000 }
       );
       if (error) {
-        showPopup("danger", "Gagal Memperbarui Kuota", formatFriendlySystemError(error, "Koneksi bermasalah."));
+        showPopup("danger", "Gagal Memuat Ulang", formatFriendlySystemError(error, "Koneksi bermasalah."));
         return;
       }
       const fresh = parseSpOfferingsData(data);
@@ -235,11 +335,7 @@ export default function SemesterPendekPage() {
 
     const targetBase = getCourseBaseName(off.nama);
     if (selectedItems.some((item) => getCourseBaseName(item.nama) === targetBase)) {
-      showPopup(
-        "warning",
-        "Mata Kuliah Sama",
-        `Anda sudah memilih mata kuliah "${off.nama}" di kelas lain.`
-      );
+      showPopup("warning", "Mata Kuliah Sama", `Anda sudah memilih mata kuliah "${off.nama}" di kelas lain.`);
       return;
     }
 
@@ -248,7 +344,7 @@ export default function SemesterPendekPage() {
       showPopup(
         "warning",
         "Informasi Jadwal Bersamaan",
-        `Jadwal "${off.nama}" bersamaan dengan ${clash.conflictWith}: ${clash.detail}. Pilihan tetap diperbolehkan (sesuai ketentuan prodi), pastikan Anda mampu mengikuti perkuliahan.`
+        `Jadwal "${off.nama}" bersamaan dengan ${clash.conflictWith}: ${clash.detail}. Pilihan tetap diperbolehkan, pastikan Anda dapat mengikuti perkuliahan.`
       );
     }
 
@@ -256,6 +352,15 @@ export default function SemesterPendekPage() {
   };
 
   const handleSubmitSelection = () => {
+    if (hasPendingUsulan) {
+      showPopup(
+        "warning",
+        "Usulan Masih Pending",
+        "Anda masih memiliki usulan mata kuliah yang menunggu ACC admin. Tunggu keputusan admin sebelum menyimpan pilihan."
+      );
+      return;
+    }
+
     const selectedItems = offerings.filter((o) => selectedIds.includes(o.id));
     const totalSks = selectedItems.reduce((sum, item) => sum + item.sks, 0);
 
@@ -280,8 +385,8 @@ export default function SemesterPendekPage() {
 
     showPopup(
       "confirm",
-      "Konfirmasi Pengisian Sekaligus (Hanya 1 Kali)",
-      `Anda memilih ${selectedItems.length} mata kuliah dengan total ${totalSks} dari maksimal ${maxSks} SKS. PERINGATAN: Pengisian hanya bisa dilakukan 1 kali. Jika masih ingin mengambil mata kuliah lain lagi, klik Batal lalu centang semuanya sekaligus sekarang.`,
+      "Konfirmasi Simpan KRS SP",
+      `Total ${selectedItems.length} mata kuliah (${totalSks} dari maks. ${maxSks} SKS). Pengisian hanya dapat dilakukan 1 kali dan tidak dapat ditambah lagi setelah dikirim.`,
       details,
       async () => {
         if (submitLockRef.current) return;
@@ -299,7 +404,8 @@ export default function SemesterPendekPage() {
           setModal((prev) => ({ ...prev, isOpen: false }));
 
           const errText = data?.error || "";
-          const shouldVerify = Boolean(error) || (data?.ok === false && errText.toLowerCase().includes("sudah pernah mengisi"));
+          const shouldVerify =
+            Boolean(error) || (data?.ok === false && errText.toLowerCase().includes("sudah pernah mengisi"));
           if (shouldVerify) {
             const recovered = await verifySavedOnServer(targetNim);
             if (recovered) return;
@@ -311,7 +417,11 @@ export default function SemesterPendekPage() {
           }
           if (!data?.ok) {
             showPopup("warning", "Pendaftaran Ditolak", errText || "Gagal menyimpan pilihan SP.");
-            await handleProceedSelect();
+            if (errText.toLowerCase().includes("menunggu keputusan admin")) {
+              await evaluateNimAndRoute(targetNim);
+            } else {
+              await openSelectionScreen(targetNim);
+            }
             return;
           }
 
@@ -325,7 +435,28 @@ export default function SemesterPendekPage() {
           setIsSubmitting(false);
         }
       },
-      `Ya, Simpan Sekaligus (${totalSks} SKS)`
+      "Kirim"
+    );
+  };
+
+  const handleUsulanSubmitted = async (serverMsg: string) => {
+    const cleanNim = (studentInfo?.nim || nim).trim();
+    setSelectedIds([]);
+    setPhase("login");
+    if (cleanNim) {
+      const { data } = await callRpcResilient<SpStudentCheckResponse>(
+        "sp_cek_nim",
+        { p_nim: cleanNim },
+        { maxRetries: 1, baseDelayMs: 400, timeoutMs: 8000 }
+      );
+      if (data?.ok) {
+        setStudentInfo(data);
+      }
+    }
+    showPopup(
+      "info",
+      "Usulan Terkirim (Menunggu ACC Admin)",
+      `${serverMsg} Status NIM Anda saat ini Pending hingga admin melakukan ACC atau menolak usulan tersebut, sehingga seluruh mata kuliah dapat Anda pilih sekaligus nanti.`
     );
   };
 
@@ -361,11 +492,19 @@ export default function SemesterPendekPage() {
           portalStatus={portalStatus}
           countdownSeconds={countdownSeconds}
           onCheckNim={handleCheckNim}
+          onRefreshNimStatus={() => {
+            const target = (studentInfo?.nim || nim).trim();
+            if (target) void evaluateNimAndRoute(target);
+          }}
           onResetStudent={() => {
             setStudentInfo(null);
             setSelectedIds([]);
           }}
           onProceedSelect={handleProceedSelect}
+          onRequestUsulan={() => {
+            setUsulanPrefill("");
+            setShowUsulanModal(true);
+          }}
           onGoBukti={(targetNim) => router.push(`/sp/bukti?nim=${encodeURIComponent(targetNim)}`)}
         />
       ) : (
@@ -376,6 +515,8 @@ export default function SemesterPendekPage() {
           maxSks={maxSks}
           isSubmitting={isSubmitting}
           isRefreshingQuota={isRefreshingQuota}
+          hasPendingUsulan={hasPendingUsulan}
+          approvedCourseNames={approvedCourseNames}
           onToggleOffering={handleToggleOffering}
           onSubmitSelection={handleSubmitSelection}
           onResetAll={() => setSelectedIds([])}
@@ -397,13 +538,7 @@ export default function SemesterPendekPage() {
         initialNama={usulanPrefill}
         maxSks={maxSks}
         onClose={() => setShowUsulanModal(false)}
-        onSubmitted={(msg) =>
-          showPopup(
-            "info",
-            "Usulan Terkirim ke Admin",
-            `${msg} Usulan tidak otomatis mendaftarkan Anda. Pengisian KRS SP hanya 1 kali, jadi jika ingin mengambil matkul ini setelah ditambahkan admin, tunda menyimpan pilihan.`
-          )
-        }
+        onSubmitted={(msg) => void handleUsulanSubmitted(msg)}
       />
 
       <InteractiveModal dialog={modal} onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))} />

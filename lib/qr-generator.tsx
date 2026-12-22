@@ -516,7 +516,7 @@ export function createQrMatrix(
 export function qrMatrixToSvgPath(
   size: number,
   modules: boolean[][],
-  margin = 2
+  margin = 4
 ): { fullSize: number; pathData: string } {
   const fullSize = size + margin * 2;
   const pathParts: string[] = [];
@@ -550,7 +550,7 @@ export function QrCode({
   className,
   style,
   logoSrc,
-  logoRatio = 0.28,
+  logoRatio = 0.21,
 }: QrCodeProps) {
   if (!value) return null;
 
@@ -561,12 +561,21 @@ export function QrCode({
       : logoSrc;
 
   try {
-    const hasLogo = Boolean(effectiveLogo);
-    // Bila ada logo di tengah, gunakan Ecc.HIGH (~30% error recovery) agar toleransi tinggi
-    const ecc = hasLogo ? Ecc.HIGH : Ecc.MEDIUM;
-    const margin = 2;
-    const { size: matrixSize, modules } = createQrMatrix(value, 1, 10, ecc);
-    const { fullSize, pathData } = qrMatrixToSvgPath(matrixSize, modules, margin);
+    let hasLogo = Boolean(effectiveLogo);
+    // Zona hening (quiet zone) standar ISO/IEC 18004 wajib minimal 4 modul di keempat sisi
+    const margin = 4;
+    let matrixResult: { size: number; modules: boolean[][] };
+
+    try {
+      const ecc = hasLogo ? Ecc.HIGH : Ecc.MEDIUM;
+      matrixResult = createQrMatrix(value, 1, 10, ecc);
+    } catch {
+      // Bila URL domain pratinjau sangat panjang (>119 byte), turunkan ke Ecc.MEDIUM tanpa logo tengah
+      hasLogo = false;
+      matrixResult = createQrMatrix(value, 1, 10, Ecc.MEDIUM);
+    }
+
+    const { fullSize, pathData } = qrMatrixToSvgPath(matrixResult.size, matrixResult.modules, margin);
 
     const badgeUnits = hasLogo ? Number((fullSize * logoRatio).toFixed(2)) : 0;
     const badgeX = Number(((fullSize - badgeUnits) / 2).toFixed(2));
@@ -588,7 +597,7 @@ export function QrCode({
         aria-label="QR Code Verifikasi Keaslian"
       >
         <rect width="100%" height="100%" fill="#ffffff" />
-        <path d={pathData} fill="#000000" />
+        <path d={pathData} fill="#000000" shapeRendering="crispEdges" />
 
         {hasLogo && (
           <g>

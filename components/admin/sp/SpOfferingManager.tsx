@@ -6,6 +6,7 @@ import { SpImportModal } from "./SpImportModal";
 import { SpOfferingFormModal } from "./SpOfferingFormModal";
 import { SpScheduleFormModal } from "./SpScheduleFormModal";
 import type { SpImportPayloadItem } from "@/lib/sp-import";
+import type { OfferingSchedule } from "@/lib/types";
 import type { SpOffering } from "@/lib/sp-types";
 
 interface SpOfferingManagerProps {
@@ -19,7 +20,8 @@ interface SpOfferingManagerProps {
     kuota: number
   ) => Promise<void>;
   onDeleteOffering: (id: number) => Promise<void>;
-  onAddSchedule: (
+  onUpsertSchedule: (
+    scheduleId: number | null,
     offeringId: number,
     hari: string,
     jamMulai: string,
@@ -40,7 +42,7 @@ export function SpOfferingManager({
   offerings,
   onUpsertOffering,
   onDeleteOffering,
-  onAddSchedule,
+  onUpsertSchedule,
   onDeleteSchedule,
   onImportOfferings,
 }: SpOfferingManagerProps) {
@@ -48,6 +50,7 @@ export function SpOfferingManager({
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingOffering, setEditingOffering] = useState<SpOffering | null>(null);
   const [schedOffering, setSchedOffering] = useState<SpOffering | null>(null);
+  const [editingSchedule, setEditingSchedule] = useState<OfferingSchedule | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [modal, setModal] = useState<AdminModalState>({
     isOpen: false,
@@ -76,6 +79,16 @@ export function SpOfferingManager({
     setShowFormModal(true);
   };
 
+  const openAddSchedule = (off: SpOffering) => {
+    setEditingSchedule(null);
+    setSchedOffering(off);
+  };
+
+  const openEditSchedule = (off: SpOffering, sched: OfferingSchedule) => {
+    setEditingSchedule(sched);
+    setSchedOffering(off);
+  };
+
   const confirmDeleteOffering = (off: SpOffering) => {
     setModal({
       isOpen: true,
@@ -86,6 +99,22 @@ export function SpOfferingManager({
       onConfirm: async () => {
         setModal((prev) => ({ ...prev, isOpen: false }));
         await onDeleteOffering(off.id);
+      },
+    });
+  };
+
+  const confirmDeleteSchedule = (off: SpOffering, sched: OfferingSchedule) => {
+    if (!sched.id) return;
+    const scheduleId = sched.id;
+    setModal({
+      isOpen: true,
+      type: "danger",
+      title: "Hapus Jadwal Pertemuan SP",
+      message: `Hapus jadwal ${sched.hari}, ${formatJam(sched.jam_mulai)}-${formatJam(sched.jam_selesai)} pada mata kuliah "${off.nama}" (Kelas ${off.kelas})?`,
+      confirmText: "Ya, Hapus",
+      onConfirm: async () => {
+        setModal((prev) => ({ ...prev, isOpen: false }));
+        await onDeleteSchedule(scheduleId);
       },
     });
   };
@@ -107,7 +136,7 @@ export function SpOfferingManager({
             Mata Kuliah Semester Pendek ({offerings.length})
           </h2>
           <p style={{ color: "var(--text-muted)", fontSize: "0.84rem", marginTop: "0.2rem", marginBottom: 0 }}>
-            Atur bobot SKS (1-6), kuota kelas, dan jadwal perkuliahan SP.
+            Tambah, edit, atau hapus mata kuliah SP, bobot SKS (1-6), kuota kelas, serta jadwal pertemuan.
           </p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -175,32 +204,53 @@ export function SpOfferingManager({
                   </td>
                   <td style={{ padding: "8px", fontSize: "0.78rem" }}>
                     {off.jadwal?.length > 0 ? (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                         {off.jadwal.map((j) => (
                           <div
                             key={j.id || `${j.hari}-${j.jam_mulai}`}
-                            style={{ display: "flex", gap: "6px", alignItems: "center", whiteSpace: "nowrap" }}
+                            style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
                           >
-                            <span>
+                            <span style={{ whiteSpace: "nowrap" }}>
                               {j.hari}, {formatJam(j.jam_mulai)}-{formatJam(j.jam_selesai)}
                               {j.ruang ? ` (${j.ruang})` : ""}
                             </span>
                             {j.id && (
-                              <button
-                                type="button"
-                                onClick={() => void onDeleteSchedule(j.id as number)}
-                                style={{
-                                  border: "none",
-                                  background: "none",
-                                  color: "#b91c1c",
-                                  cursor: "pointer",
-                                  fontWeight: 700,
-                                  fontSize: "0.75rem",
-                                }}
-                                title="Hapus jadwal"
-                              >
-                                x
-                              </button>
+                              <span style={{ display: "inline-flex", gap: "4px", alignItems: "center" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSchedule(off, j)}
+                                  style={{
+                                    border: "1px solid #bfdbfe",
+                                    backgroundColor: "#eff6ff",
+                                    color: "#1d4ed8",
+                                    borderRadius: 4,
+                                    padding: "1px 6px",
+                                    cursor: "pointer",
+                                    fontWeight: 700,
+                                    fontSize: "0.7rem",
+                                  }}
+                                  title="Edit jadwal ini"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => confirmDeleteSchedule(off, j)}
+                                  style={{
+                                    border: "1px solid #fecaca",
+                                    backgroundColor: "#fef2f2",
+                                    color: "#b91c1c",
+                                    borderRadius: 4,
+                                    padding: "1px 6px",
+                                    cursor: "pointer",
+                                    fontWeight: 700,
+                                    fontSize: "0.7rem",
+                                  }}
+                                  title="Hapus jadwal ini"
+                                >
+                                  Hapus
+                                </button>
+                              </span>
                             )}
                           </div>
                         ))}
@@ -210,15 +260,16 @@ export function SpOfferingManager({
                     )}
                     <button
                       type="button"
-                      onClick={() => setSchedOffering(off)}
+                      onClick={() => openAddSchedule(off)}
                       style={{
-                        marginTop: "4px",
+                        marginTop: "5px",
                         fontSize: "0.72rem",
-                        padding: "2px 6px",
+                        padding: "2px 7px",
                         borderRadius: 4,
                         border: "1px solid var(--border-color)",
                         backgroundColor: "#f8fafc",
                         cursor: "pointer",
+                        fontWeight: 600,
                       }}
                     >
                       + Jadwal
@@ -254,8 +305,12 @@ export function SpOfferingManager({
 
       <SpScheduleFormModal
         offering={schedOffering}
-        onClose={() => setSchedOffering(null)}
-        onSave={onAddSchedule}
+        editingSchedule={editingSchedule}
+        onClose={() => {
+          setSchedOffering(null);
+          setEditingSchedule(null);
+        }}
+        onSave={onUpsertSchedule}
       />
 
       <SpImportModal

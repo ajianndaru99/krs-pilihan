@@ -3,21 +3,20 @@
 import { useState, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { formatWIBDateTime } from "@/lib/admin-adapter";
-import { SpUsulanActionModal, type SpUsulanActionMode } from "./SpUsulanActionModal";
+import { AdminModal, AdminModalState } from "@/components/admin/AdminModal";
+import {
+  SpUsulanActionModal,
+  type SpUsulanActionMode,
+  type SpUsulanConfirmPayload,
+} from "./SpUsulanActionModal";
 import type { SpUsulanItem, SpUsulanRingkasan } from "@/lib/sp-types";
 
 interface SpUsulanListProps {
   usulan: SpUsulanItem[];
   ringkasan: SpUsulanRingkasan[];
   schemaError: string | null;
-  onTindakLanjuti: (payload: {
-    id: number;
-    status: "approved" | "rejected";
-    catatanAdmin: string;
-    tambahKeOfferings: boolean;
-    kelas: string;
-    kuota: number;
-  }) => Promise<void>;
+  onTindakLanjuti: (payload: SpUsulanConfirmPayload) => Promise<void>;
+  onDeleteUsulan: (id: number) => Promise<void>;
 }
 
 const STATUS_BADGE: Record<
@@ -29,28 +28,43 @@ const STATUS_BADGE: Record<
   rejected: { label: "Ditolak", bg: "#fee2e2", color: "#991b1b" },
 };
 
+const STATUS_ORDER: Record<SpUsulanItem["status"], number> = {
+  pending: 0,
+  approved: 1,
+  rejected: 2,
+};
+
 export function SpUsulanList({
   usulan,
   ringkasan,
   schemaError,
   onTindakLanjuti,
+  onDeleteUsulan,
 }: SpUsulanListProps) {
-  const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved" | "rejected">("pending");
+  const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved" | "rejected">("all");
   const [search, setSearch] = useState("");
   const [actionItem, setActionItem] = useState<SpUsulanItem | null>(null);
   const [actionMode, setActionMode] = useState<SpUsulanActionMode>("approve_add");
+  const [modal, setModal] = useState<AdminModalState>({
+    isOpen: false,
+    type: "info",
+    title: "",
+    message: "",
+  });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return usulan.filter((item) => {
-      const matchStatus = filterStatus === "all" || item.status === filterStatus;
-      const matchQuery =
-        !q ||
-        item.nim.toLowerCase().includes(q) ||
-        item.nama.toLowerCase().includes(q) ||
-        item.nama_matkul.toLowerCase().includes(q);
-      return matchStatus && matchQuery;
-    });
+    return usulan
+      .filter((item) => {
+        const matchStatus = filterStatus === "all" || item.status === filterStatus;
+        const matchQuery =
+          !q ||
+          item.nim.toLowerCase().includes(q) ||
+          item.nama.toLowerCase().includes(q) ||
+          item.nama_matkul.toLowerCase().includes(q);
+        return matchStatus && matchQuery;
+      })
+      .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.id - a.id);
   }, [usulan, filterStatus, search]);
 
   if (schemaError) {
@@ -59,8 +73,9 @@ export function SpUsulanList({
         <div className="alert alert-warning" style={{ marginBottom: 0 }}>
           <span>
             Fitur Usulan Mata Kuliah SP belum aktif di database. Jalankan{" "}
-            <code>supabase/patch55_sp_usulan_matkul.sql</code> di Supabase SQL Editor lalu muat ulang halaman ini. (
-            {schemaError})
+            <code>supabase/patch55_sp_usulan_matkul.sql</code> dan{" "}
+            <code>supabase/patch56_sp_alur_usulan_dan_kontrol_penuh_admin.sql</code> di Supabase SQL Editor lalu muat
+            ulang halaman ini. ({schemaError})
           </span>
         </div>
       </div>
@@ -87,11 +102,24 @@ export function SpUsulanList({
     XLSX.writeFile(wb, `usulan_matkul_sp_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  const confirmDelete = (item: SpUsulanItem) => {
+    setModal({
+      isOpen: true,
+      type: "danger",
+      title: "Hapus Usulan Mata Kuliah SP",
+      message: `Hapus usulan "${item.nama_matkul}" dari ${item.nama} (${item.nim})? Tindakan ini tidak dapat dibatalkan.`,
+      confirmText: "Ya, Hapus",
+      onConfirm: async () => {
+        setModal((prev) => ({ ...prev, isOpen: false }));
+        await onDeleteUsulan(item.id);
+      },
+    });
+  };
+
   const pendingCount = usulan.filter((u) => u.status === "pending").length;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      {/* Ringkasan Paling Banyak Diusulkan */}
       {ringkasan.length > 0 && (
         <div className="card" style={{ padding: "1.25rem 1.5rem" }}>
           <h3 style={{ margin: "0 0 0.75rem", fontSize: "1rem", fontWeight: 700 }}>
@@ -111,7 +139,14 @@ export function SpUsulanList({
                   <tr key={r.nama_matkul} style={{ borderBottom: "1px solid var(--border-color)" }}>
                     <td style={{ padding: "6px 8px", fontWeight: 700 }}>{r.nama_matkul}</td>
                     <td style={{ padding: "6px 8px", textAlign: "center" }}>{r.jumlah_pengusul}</td>
-                    <td style={{ padding: "6px 8px", textAlign: "center", fontWeight: 700, color: r.jumlah_pending > 0 ? "#b45309" : "var(--text-muted)" }}>
+                    <td
+                      style={{
+                        padding: "6px 8px",
+                        textAlign: "center",
+                        fontWeight: 700,
+                        color: r.jumlah_pending > 0 ? "#b45309" : "var(--text-muted)",
+                      }}
+                    >
                       {r.jumlah_pending}
                     </td>
                   </tr>
@@ -122,7 +157,6 @@ export function SpUsulanList({
         </div>
       )}
 
-      {/* Daftar Detail Usulan */}
       <div className="card" style={{ padding: "1.5rem" }}>
         <div
           style={{
@@ -139,7 +173,8 @@ export function SpUsulanList({
               Usulan Mata Kuliah SP ({usulan.length})
             </h2>
             <p style={{ color: "var(--text-muted)", fontSize: "0.83rem", margin: "0.2rem 0 0" }}>
-              Menunggu tinjauan: <strong style={{ color: "#b45309" }}>{pendingCount}</strong>
+              Menunggu keputusan admin: <strong style={{ color: "#b45309" }}>{pendingCount}</strong> (Mahasiswa pengusul
+              tertahan sampai di-ACC atau ditolak)
             </p>
           </div>
           <button
@@ -169,10 +204,10 @@ export function SpUsulanList({
               setFilterStatus(e.target.value as "all" | "pending" | "approved" | "rejected")
             }
           >
+            <option value="all">Semua ({usulan.length})</option>
             <option value="pending">Menunggu ({pendingCount})</option>
             <option value="approved">Disetujui</option>
             <option value="rejected">Ditolak</option>
-            <option value="all">Semua ({usulan.length})</option>
           </select>
         </div>
 
@@ -185,7 +220,7 @@ export function SpUsulanList({
                 <th style={{ padding: "8px" }}>Mata Kuliah &amp; SKS</th>
                 <th style={{ padding: "8px" }}>Catatan</th>
                 <th style={{ padding: "8px", textAlign: "center" }}>Status</th>
-                <th style={{ padding: "8px", textAlign: "center", width: 170 }}>Aksi</th>
+                <th style={{ padding: "8px", textAlign: "center", width: 175 }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -211,10 +246,10 @@ export function SpUsulanList({
                       <td style={{ padding: "8px" }}>
                         <div style={{ fontWeight: 700 }}>{item.nama_matkul}</div>
                         <div style={{ fontSize: "0.75rem", color: "#1d4ed8", fontWeight: 700 }}>
-                          Usulan {item.sks_usulan} SKS
+                          {item.sks_usulan} SKS
                         </div>
                       </td>
-                      <td style={{ padding: "8px", fontSize: "0.78rem", color: "var(--text-body)", maxWidth: 220 }}>
+                      <td style={{ padding: "8px", fontSize: "0.78rem", color: "var(--text-body)", maxWidth: 230 }}>
                         {item.catatan || "-"}
                         {item.catatan_admin ? (
                           <div style={{ marginTop: "4px", fontSize: "0.74rem", color: "var(--text-muted)" }}>
@@ -236,6 +271,11 @@ export function SpUsulanList({
                         >
                           {badge.label}
                         </span>
+                        {item.resolved_at && (
+                          <div style={{ fontSize: "0.69rem", color: "var(--text-muted)", marginTop: "3px" }}>
+                            {formatWIBDateTime(item.resolved_at).date}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: "8px", textAlign: "center" }}>
                         {item.status === "pending" ? (
@@ -249,24 +289,13 @@ export function SpUsulanList({
                                 setActionMode("approve_add");
                               }}
                             >
-                              Setujui &amp; Tambah Matkul
+                              ACC &amp; Buka Matkul
                             </button>
-                            <div style={{ display: "flex", gap: "4px" }}>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-secondary"
-                                style={{ fontSize: "0.72rem", flex: 1 }}
-                                onClick={() => {
-                                  setActionItem(item);
-                                  setActionMode("approve_only");
-                                }}
-                              >
-                                Setujui Saja
-                              </button>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
                               <button
                                 type="button"
                                 className="btn btn-sm btn-outline-danger"
-                                style={{ fontSize: "0.72rem", flex: 1 }}
+                                style={{ fontSize: "0.72rem" }}
                                 onClick={() => {
                                   setActionItem(item);
                                   setActionMode("reject");
@@ -274,12 +303,38 @@ export function SpUsulanList({
                               >
                                 Tolak
                               </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-secondary"
+                                style={{ fontSize: "0.72rem" }}
+                                onClick={() => confirmDelete(item)}
+                              >
+                                Hapus
+                              </button>
                             </div>
                           </div>
                         ) : (
-                          <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
-                            {item.resolved_at ? formatWIBDateTime(item.resolved_at).date : "Selesai"}
-                          </span>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-secondary"
+                              style={{ fontSize: "0.72rem" }}
+                              onClick={() => {
+                                setActionItem(item);
+                                setActionMode("edit");
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger"
+                              style={{ fontSize: "0.72rem" }}
+                              onClick={() => confirmDelete(item)}
+                            >
+                              Hapus
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -297,6 +352,8 @@ export function SpUsulanList({
         onClose={() => setActionItem(null)}
         onConfirm={onTindakLanjuti}
       />
+
+      <AdminModal modal={modal} onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))} />
     </div>
   );
 }

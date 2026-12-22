@@ -11,6 +11,8 @@ interface SpOfferingSelectorProps {
   maxSks: number;
   isSubmitting: boolean;
   isRefreshingQuota?: boolean;
+  hasPendingUsulan?: boolean;
+  approvedCourseNames?: string[];
   onToggleOffering: (offering: SpOffering) => void;
   onSubmitSelection: () => void;
   onResetAll: () => void;
@@ -32,6 +34,8 @@ export function SpOfferingSelector({
   maxSks,
   isSubmitting,
   isRefreshingQuota = false,
+  hasPendingUsulan = false,
+  approvedCourseNames = [],
   onToggleOffering,
   onSubmitSelection,
   onResetAll,
@@ -40,6 +44,11 @@ export function SpOfferingSelector({
   onRefreshQuota,
 }: SpOfferingSelectorProps) {
   const [search, setSearch] = useState("");
+
+  const approvedBaseSet = useMemo(
+    () => new Set(approvedCourseNames.map((n) => getCourseBaseName(n))),
+    [approvedCourseNames]
+  );
 
   const selectedItems = useMemo(
     () => offerings.filter((o) => selectedIds.includes(o.id)),
@@ -69,7 +78,8 @@ export function SpOfferingSelector({
 
   const remainingSks = Math.max(0, maxSks - totalSks);
   const progressPct = Math.min(100, Math.round((totalSks / Math.max(1, maxSks)) * 100));
-  const isReadyToSubmit = totalSks >= minSks && totalSks <= maxSks && selectedIds.length > 0;
+  const isReadyToSubmit =
+    !hasPendingUsulan && totalSks >= minSks && totalSks <= maxSks && selectedIds.length > 0;
   const trimmedSearch = search.trim();
 
   return (
@@ -193,7 +203,7 @@ export function SpOfferingSelector({
             onClick={onRefreshQuota}
             disabled={isRefreshingQuota || isSubmitting}
           >
-            {isRefreshingQuota ? "Memperbarui..." : "Perbarui Kuota"}
+            {isRefreshingQuota ? "Memuat..." : "Refresh"}
           </button>
         </div>
       </div>
@@ -240,6 +250,7 @@ export function SpOfferingSelector({
             const isDupCourse = !isSelected && selectedBaseNames.has(getCourseBaseName(off.nama));
             const exceedsSks = !isSelected && totalSks + off.sks > maxSks;
             const isDisabled = !isSelected && (isFull || isDupCourse || exceedsSks);
+            const isApprovedProposal = approvedBaseSet.has(getCourseBaseName(off.nama));
 
             return (
               <div
@@ -290,6 +301,23 @@ export function SpOfferingSelector({
                   <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-main)", marginTop: "0.5rem" }}>
                     {off.nama}
                   </div>
+                  {isApprovedProposal && (
+                    <div style={{ marginTop: "0.2rem" }}>
+                      <span
+                        style={{
+                          fontSize: "0.68rem",
+                          fontWeight: 800,
+                          padding: "1px 7px",
+                          borderRadius: "var(--radius-full)",
+                          backgroundColor: "#dcfce7",
+                          color: "#166534",
+                          border: "1px solid #86efac",
+                        }}
+                      >
+                        Usulan Anda (Disetujui Admin)
+                      </span>
+                    </div>
+                  )}
                   {off.kode_mk && (
                     <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
                       Kode: {off.kode_mk}

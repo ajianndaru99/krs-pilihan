@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { PortalStatusBanner } from "@/components/student/PortalStatusBanner";
 import type { PortalPublicStatus } from "@/lib/types";
-import type { SpPortalStatus, SpStudentCheckResponse } from "@/lib/sp-types";
+import type { SpPortalStatus, SpStudentCheckResponse, SpStudentUsulanItem } from "@/lib/sp-types";
 
 interface SpCheckNimCardProps {
   nim: string;
@@ -14,10 +14,21 @@ interface SpCheckNimCardProps {
   portalStatus: SpPortalStatus | null;
   countdownSeconds: number | null;
   onCheckNim: (e: React.FormEvent) => void;
+  onRefreshNimStatus: () => void;
   onResetStudent: () => void;
   onProceedSelect: () => void;
+  onRequestUsulan: () => void;
   onGoBukti: (targetNim: string) => void;
 }
+
+const USULAN_STATUS_STYLE: Record<
+  SpStudentUsulanItem["status"],
+  { label: string; bg: string; color: string; border: string }
+> = {
+  pending: { label: "Menunggu ACC", bg: "#fef3c7", color: "#b45309", border: "#fcd34d" },
+  approved: { label: "Disetujui Admin", bg: "#dcfce7", color: "#166534", border: "#86efac" },
+  rejected: { label: "Ditolak Admin", bg: "#fee2e2", color: "#991b1b", border: "#fca5a5" },
+};
 
 export function SpCheckNimCard({
   nim,
@@ -27,13 +38,21 @@ export function SpCheckNimCard({
   portalStatus,
   countdownSeconds,
   onCheckNim,
+  onRefreshNimStatus,
   onResetStudent,
   onProceedSelect,
+  onRequestUsulan,
   onGoBukti,
 }: SpCheckNimCardProps) {
   const minSks = portalStatus?.min_sks ?? studentInfo?.min_sks ?? 1;
   const maxSks = portalStatus?.max_sks ?? studentInfo?.max_sks ?? 6;
-  const isPortalClosed = portalStatus?.portal_phase === "closed" || portalStatus?.portal_phase === "upcoming";
+  const isPortalClosed =
+    portalStatus?.portal_phase === "closed" || portalStatus?.portal_phase === "upcoming";
+
+  const usulanList = studentInfo?.usulan_saya ?? [];
+  const hasPendingUsulan =
+    Boolean(studentInfo?.has_pending_usulan) ||
+    usulanList.some((u) => u.status === "pending");
 
   const bannerStatus: PortalPublicStatus | null = portalStatus
     ? {
@@ -174,7 +193,7 @@ export function SpCheckNimCard({
               </Link>
               <div style={{ marginTop: "0.45rem" }}>
                 <Link href="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>
-                  Ganti Portal (Pilih KRS Pilihan / Semester Pendek)
+                  Kembali ke Beranda
                 </Link>
               </div>
             </div>
@@ -230,7 +249,7 @@ export function SpCheckNimCard({
                 borderRadius: "var(--radius-md)",
                 backgroundColor: "#f8fafc",
                 border: "1px solid var(--border-color)",
-                marginBottom: "1rem",
+                marginBottom: "0.9rem",
               }}
             >
               <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: 700 }}>DATA MAHASISWA</div>
@@ -242,20 +261,124 @@ export function SpCheckNimCard({
               </div>
             </div>
 
+            {/* Daftar Status Usulan Mata Kuliah NIM Ini */}
+            {usulanList.length > 0 && (
+              <div
+                style={{
+                  padding: "0.85rem",
+                  borderRadius: "var(--radius-md)",
+                  backgroundColor: hasPendingUsulan ? "#fffbeb" : "#f8fafc",
+                  border: `1.5px solid ${hasPendingUsulan ? "#f59e0b" : "var(--border-color)"}`,
+                  marginBottom: "1rem",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "0.78rem",
+                    fontWeight: 800,
+                    color: hasPendingUsulan ? "#92400e" : "var(--text-main)",
+                    marginBottom: "0.45rem",
+                  }}
+                >
+                  {hasPendingUsulan
+                    ? "STATUS PENDING: Menunggu Keputusan Admin"
+                    : "Riwayat Usulan Mata Kuliah Anda"}
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                  {usulanList.map((u) => {
+                    const st = USULAN_STATUS_STYLE[u.status];
+                    return (
+                      <div
+                        key={u.id}
+                        style={{
+                          padding: "0.55rem 0.65rem",
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "#ffffff",
+                          border: `1px solid ${st.border}`,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.4rem" }}>
+                          <strong style={{ fontSize: "0.82rem", color: "var(--text-main)" }}>
+                            {u.nama_matkul} ({u.sks_usulan} SKS)
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: "0.68rem",
+                              fontWeight: 800,
+                              padding: "2px 7px",
+                              borderRadius: "var(--radius-full)",
+                              backgroundColor: st.bg,
+                              color: st.color,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {st.label}
+                          </span>
+                        </div>
+                        {u.catatan_admin ? (
+                          <div style={{ marginTop: "0.25rem", fontSize: "0.75rem", color: "var(--text-body)" }}>
+                            <strong>Catatan Admin:</strong> {u.catatan_admin}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {hasPendingUsulan && (
+                  <p style={{ margin: "0.55rem 0 0", fontSize: "0.76rem", color: "#92400e", lineHeight: 1.4 }}>
+                    Pengisian KRS SP dibuka otomatis setelah admin melakukan ACC atau menolak usulan di atas.
+                  </p>
+                )}
+              </div>
+            )}
+
             {isPortalClosed ? (
               <div className="alert alert-warning" style={{ fontSize: "0.84rem", marginBottom: "1rem" }}>
                 <span>Portal Semester Pendek belum dibuka atau sudah ditutup oleh admin.</span>
               </div>
+            ) : hasPendingUsulan ? (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem", marginBottom: "0.65rem" }}>
+                <button
+                  type="button"
+                  className="btn sp-usulan-btn"
+                  onClick={onRequestUsulan}
+                  disabled={loading}
+                >
+                  + Usulkan Matkul
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onRefreshNimStatus}
+                  disabled={loading}
+                  style={{ fontWeight: 700 }}
+                >
+                  {loading ? "Memuat..." : "Refresh"}
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={onProceedSelect}
-                disabled={loading}
-                style={{ width: "100%", padding: "0.82rem", fontWeight: 700, marginBottom: "0.65rem" }}
-              >
-                {loading ? "Memuat Daftar Mata Kuliah SP..." : "Mulai Pilih Mata Kuliah SP"}
-              </button>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginBottom: "0.65rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onProceedSelect}
+                  disabled={loading}
+                  style={{ width: "100%", padding: "0.82rem", fontWeight: 700 }}
+                >
+                  {loading ? "Memuat Daftar Mata Kuliah SP..." : "Mulai Pilih Mata Kuliah SP"}
+                </button>
+                <button
+                  type="button"
+                  className="btn sp-usulan-btn"
+                  onClick={onRequestUsulan}
+                  disabled={loading}
+                  style={{ width: "100%" }}
+                >
+                  + Usulkan Matkul Belum Ada
+                </button>
+              </div>
             )}
 
             <button

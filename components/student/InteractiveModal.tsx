@@ -186,14 +186,23 @@ export function InteractiveModal({ dialog, onClose }: InteractiveModalProps) {
         )}
 
         <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            alignItems: "center",
-            gap: "0.65rem",
-            marginTop: "1.25rem",
-            flexWrap: "wrap",
-          }}
+          style={
+            isConfirm
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "0.65rem",
+                  marginTop: "1.25rem",
+                }
+              : {
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  alignItems: "center",
+                  gap: "0.65rem",
+                  marginTop: "1.25rem",
+                  flexWrap: "wrap",
+                }
+          }
         >
           {isConfirm ? (
             <>
@@ -201,7 +210,7 @@ export function InteractiveModal({ dialog, onClose }: InteractiveModalProps) {
                 type="button"
                 className="btn btn-secondary"
                 onClick={onClose}
-                style={{ padding: "0.75rem 1.25rem" }}
+                style={{ width: "100%", padding: "0.75rem 0.9rem", fontWeight: 700 }}
               >
                 {dialog.cancelText || "Batal"}
               </button>
@@ -213,18 +222,19 @@ export function InteractiveModal({ dialog, onClose }: InteractiveModalProps) {
                   dialog.onConfirm?.();
                 }}
                 style={{
-                  padding: "0.75rem 1.45rem",
+                  width: "100%",
+                  padding: "0.75rem 0.9rem",
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: "0.45rem",
+                  gap: "0.4rem",
                   fontWeight: 800,
                   fontSize: "0.925rem",
                 }}
               >
                 <svg
-                  width="16"
-                  height="16"
+                  width="15"
+                  height="15"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"

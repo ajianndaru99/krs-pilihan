@@ -31,6 +31,17 @@ export interface SpOffering {
   jadwal: OfferingSchedule[];
 }
 
+export interface SpStudentUsulanItem {
+  id: number;
+  nama_matkul: string;
+  sks_usulan: number;
+  catatan: string;
+  status: "pending" | "approved" | "rejected";
+  catatan_admin: string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
 export interface SpStudentCheckResponse {
   ok: boolean;
   error?: string;
@@ -45,6 +56,8 @@ export interface SpStudentCheckResponse {
   portal_open?: boolean;
   min_sks?: number;
   max_sks?: number;
+  has_pending_usulan?: boolean;
+  usulan_saya?: SpStudentUsulanItem[];
 }
 
 export interface SpPendaftarPilihanItem {

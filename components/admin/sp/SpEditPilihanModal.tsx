@@ -11,7 +11,12 @@ interface SpEditPilihanModalProps {
   minSks: number;
   maxSks: number;
   onClose: () => void;
-  onSave: (nim: string, offeringIds: number[], allowOverQuota: boolean) => Promise<void>;
+  onSave: (
+    nim: string,
+    offeringIds: number[],
+    allowOverQuota: boolean,
+    allowOverSks: boolean
+  ) => Promise<void>;
 }
 
 export function SpEditPilihanModal({
@@ -26,6 +31,7 @@ export function SpEditPilihanModal({
   const [draftIds, setDraftIds] = useState<number[]>([]);
   const [selectedAddId, setSelectedAddId] = useState("");
   const [allowOverQuota, setAllowOverQuota] = useState(false);
+  const [allowOverSks, setAllowOverSks] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -34,9 +40,10 @@ export function SpEditPilihanModal({
       setDraftIds(student.pilihan.map((p) => p.id).filter((id) => id > 0));
       setSelectedAddId("");
       setAllowOverQuota(false);
+      setAllowOverSks(student.total_sks < minSks || student.total_sks > maxSks);
       setErrorMsg(null);
     }
-  }, [isOpen, student]);
+  }, [isOpen, student, minSks, maxSks]);
 
   const offeringsMap = useMemo(() => {
     const map = new Map<number, SpOffering>();
@@ -67,6 +74,9 @@ export function SpEditPilihanModal({
   const hasChanges =
     draftIds.length !== originalSet.size || draftIds.some((id) => !originalSet.has(id));
 
+  const isSksValid =
+    draftIds.length > 0 && (allowOverSks || (totalSks >= minSks && totalSks <= maxSks));
+
   const candidateOfferings = offerings
     .filter((o) => !draftIds.includes(o.id))
     .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
@@ -79,8 +89,10 @@ export function SpEditPilihanModal({
     const off = offeringsMap.get(addId);
     if (!off) return;
 
-    if (totalSks + off.sks > maxSks) {
-      setErrorMsg(`Total SKS (${totalSks + off.sks} SKS) akan melebihi batas maksimal ${maxSks} SKS.`);
+    if (!allowOverSks && totalSks + off.sks > maxSks) {
+      setErrorMsg(
+        `Total SKS (${totalSks + off.sks} SKS) melebihi batas ${maxSks} SKS. Centang dispensasi batas SKS bila disetujui admin.`
+      );
       return;
     }
     if (selectedBaseSet.has(getCourseBaseName(off.nama))) {
@@ -99,8 +111,12 @@ export function SpEditPilihanModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (totalSks < minSks || totalSks > maxSks) {
-      setErrorMsg(`Total SKS akhir harus antara ${minSks} dan ${maxSks} SKS.`);
+    if (draftIds.length === 0) {
+      setErrorMsg("Minimal harus tersisa 1 mata kuliah SP. Gunakan Batalkan Semua bila ingin menghapus seluruh pendaftaran.");
+      return;
+    }
+    if (!allowOverSks && (totalSks < minSks || totalSks > maxSks)) {
+      setErrorMsg(`Total SKS akhir harus antara ${minSks} dan ${maxSks} SKS (atau aktifkan dispensasi SKS).`);
       return;
     }
     if (!hasChanges) {
@@ -109,7 +125,7 @@ export function SpEditPilihanModal({
     }
     setIsSaving(true);
     try {
-      await onSave(student.nim, draftIds, allowOverQuota);
+      await onSave(student.nim, draftIds, allowOverQuota, allowOverSks);
       onClose();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Gagal memperbarui pilihan SP.");
@@ -131,17 +147,30 @@ export function SpEditPilihanModal({
         padding: "1rem",
       }}
     >
-      <div className="card" style={{ width: "100%", maxWidth: 580, maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", backgroundColor: "#ffffff" }}>
+      <div
+        className="card"
+        style={{
+          width: "100%",
+          maxWidth: 580,
+          maxHeight: "90vh",
+          overflowY: "auto",
+          padding: "1.5rem",
+          backgroundColor: "#ffffff",
+        }}
+      >
         <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800 }}>Ubah Pilihan Matkul SP</h3>
         <p style={{ margin: "0.2rem 0 1rem", fontSize: "0.82rem", color: "var(--text-muted)" }}>
-          <strong>{student.nama}</strong> ({student.nim}) • Total saat ini: <strong>{totalSks} / {maxSks} SKS</strong>
+          <strong>{student.nama}</strong> ({student.nim}) • Total saat ini:{" "}
+          <strong style={{ color: isSksValid ? "#15803d" : "#b91c1c" }}>
+            {totalSks} / {maxSks} SKS
+          </strong>
         </p>
 
         <form onSubmit={handleSubmit}>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginBottom: "1rem" }}>
             {draftIds.length === 0 ? (
               <div className="alert alert-danger" style={{ fontSize: "0.8rem" }}>
-                <span>Minimal harus tersisa {minSks} SKS. Tambahkan matkul pengganti atau gunakan Batalkan Semua.</span>
+                <span>Minimal harus tersisa 1 mata kuliah. Tambahkan matkul pengganti atau gunakan Batalkan Semua.</span>
               </div>
             ) : (
               draftIds.map((id, idx) => {
@@ -189,7 +218,7 @@ export function SpEditPilihanModal({
               onChange={(e) => setSelectedAddId(e.target.value)}
               disabled={isSaving}
             >
-              <option value="">-- Pilih Matkul SP Pengganti --</option>
+              <option value="">-- Pilih Matkul SP Tambahan / Pengganti --</option>
               {candidateOfferings.map((o) => (
                 <option key={o.id} value={o.id} disabled={selectedBaseSet.has(getCourseBaseName(o.nama))}>
                   {o.nama} ({o.kelas}) • {o.sks} SKS • Sisa {o.sisa}/{o.kuota}
@@ -201,15 +230,28 @@ export function SpEditPilihanModal({
             </button>
           </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8rem", marginBottom: "0.85rem" }}>
-            <input
-              type="checkbox"
-              checked={allowOverQuota}
-              onChange={(e) => setAllowOverQuota(e.target.checked)}
-              disabled={isSaving}
-            />
-            <span>Izinkan melampaui kuota kelas tujuan</span>
-          </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginBottom: "0.9rem" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8rem" }}>
+              <input
+                type="checkbox"
+                checked={allowOverQuota}
+                onChange={(e) => setAllowOverQuota(e.target.checked)}
+                disabled={isSaving}
+              />
+              <span>Izinkan melampaui kuota kelas tujuan</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8rem" }}>
+              <input
+                type="checkbox"
+                checked={allowOverSks}
+                onChange={(e) => setAllowOverSks(e.target.checked)}
+                disabled={isSaving}
+              />
+              <span>
+                Izinkan di luar batas SKS ({minSks}–{maxSks} SKS) untuk dispensasi khusus admin
+              </span>
+            </label>
+          </div>
 
           {errorMsg && (
             <div className="alert alert-danger" style={{ fontSize: "0.8rem", marginBottom: "0.85rem" }}>
@@ -217,16 +259,16 @@ export function SpEditPilihanModal({
             </div>
           )}
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSaving}>
               Batal
             </button>
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={isSaving || !hasChanges || totalSks < minSks || totalSks > maxSks}
+              disabled={isSaving || !hasChanges || !isSksValid}
             >
-              {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
+              {isSaving ? "Menyimpan..." : "Simpan"}
             </button>
           </div>
         </form>
